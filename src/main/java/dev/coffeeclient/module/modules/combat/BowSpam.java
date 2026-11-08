@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.combat;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
 import dev.coffeeclient.setting.BooleanSetting;
@@ -75,7 +76,7 @@ public final class BowSpam extends Module {
 			}
 			int fire = slot;
 			shoot(CROSSBOW_POWER, () -> {
-				Inv.swap(fire, true);
+				if (!Inv.swap(fire, true)) return;
 				mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
 				Inv.swapBack();
 			});
@@ -88,6 +89,7 @@ public final class BowSpam extends Module {
 			boolean loaded = player.isUsingItem() && player.getTicksUsingItem() >= CrossbowItem.getChargeDuration(held, player);
 			mc.options.keyUse.setDown(!loaded);
 			if (loaded) mc.gameMode.releaseUsingItem(player);
+			else holdInventory(CombatTick.Kind.HOTBAR);
 			reloading = true;
 			return;
 		}
@@ -106,6 +108,7 @@ public final class BowSpam extends Module {
 				shoot(BowItem.getPowerForTime(player.getTicksUsingItem()) * 3, () -> mc.gameMode.releaseUsingItem(player));
 			} else {
 				mc.options.keyUse.setDown(true);
+				holdInventory(CombatTick.Kind.HOTBAR);
 				// Keep the look on the target while drawing, so the release is no sudden snap.
 				shoot(BowItem.getPowerForTime(player.getTicksUsingItem() + 1) * 3, null);
 			}
@@ -126,5 +129,10 @@ public final class BowSpam extends Module {
 
 	private static boolean loadedCrossbow(ItemStack stack) {
 		return stack.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(stack);
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

@@ -52,4 +52,9 @@ public final class AutoPot extends Module {
 		}
 		return false;
 	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.SUSTAIN;
+	}
 }

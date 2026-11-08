@@ -135,7 +135,8 @@ public final class Rotations {
 	 */
 	public static boolean rotate(float yaw, float pitch, int priority, Runnable afterSend) {
 		if (fresh(pending) && pending.priority >= priority) return false;
-		pending = new Request(new Rotation(yaw, Mth.clamp(pitch, -90, 90)), priority, afterSend, tick);
+		// The callback runs next tick outside the module's own code: keep it acting as that module.
+		pending = new Request(new Rotation(yaw, Mth.clamp(pitch, -90, 90)), priority, dev.coffeeclient.module.Module.bindActing(afterSend), tick);
 		return true;
 	}
 

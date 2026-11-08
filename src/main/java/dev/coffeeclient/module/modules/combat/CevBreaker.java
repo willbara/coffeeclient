@@ -216,4 +216,9 @@ public final class CevBreaker extends Module {
 	public String infoString() {
 		return target == null ? null : target.getName().getString();
 	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
+	}
 }

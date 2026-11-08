@@ -110,7 +110,9 @@ public final class AutoShearer extends Module {
 
 		boolean offhand = mc.player.getOffhandItem().is(Items.SHEARS);
 		InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-		boolean swapped = !offhand && !mc.player.getMainHandItem().is(Items.SHEARS) && Inv.swap(shears.slot(), true);
+		boolean needSwap = !offhand && !mc.player.getMainHandItem().is(Items.SHEARS);
+		if (needSwap && !Inv.swap(shears.slot(), true)) return;
+		boolean swapped = needSwap;
 		InteractionResult result = mc.gameMode.interact(mc.player, target, new EntityHitResult(target, target.getBoundingBox().getCenter()), hand);
 		if (result instanceof InteractionResult.Success) {
 			retryAfter.put(target.getId(), now + RETRY_TICKS);

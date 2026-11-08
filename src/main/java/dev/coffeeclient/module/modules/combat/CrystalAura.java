@@ -1257,8 +1257,9 @@ public final class CrystalAura extends Module {
 			}
 			case NORMAL -> {
 				Inv.FindItemResult hotbar = Inv.find(want, 0, 8);
-				if (hotbar.found()) Inv.swap(hotbar.slot(), false);
-				else if (!fromInventory.get() || !Inv.select(want)) return false;
+				if (hotbar.found()) {
+					if (!Inv.swap(hotbar.slot(), false)) return false;
+				} else if (!fromInventory.get() || !Inv.select(want)) return false;
 				PacketBatch.run(() -> click(InteractionHand.MAIN_HAND, hit));
 				return true;
 			}
@@ -1796,5 +1797,10 @@ public final class CrystalAura extends Module {
 		String name = focus == null ? null : focus.getName().getString();
 		if (!showStatus.get() || status == null) return name;
 		return name == null ? status : name + " " + status;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

@@ -206,4 +206,9 @@ public abstract class PlaceModule extends Module {
 		Arrays.fill(colors, color.argb() & 0xFFFFFF);
 		EspRender.boxes(boxes, colors, shape.get(), false, 1.5f, (color.argb() >>> 24) / 3, cameraPos);
 	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
+	}
 }

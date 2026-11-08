@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.combat;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.core.Events;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
@@ -115,5 +116,10 @@ public final class AutoWeapon extends Module {
 	@Override
 	public String infoString() {
 		return weapon.display();
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

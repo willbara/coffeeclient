@@ -89,6 +89,7 @@ public final class ModuleManager {
 
 	public void init(EventBus bus) {
 		this.bus = bus;
+		Module.bindClientThread();
 		for (Module m : modules) {
 			ErrorGuard.run("init:" + m.name(), () -> m.init(bus));
 			m.syncListeners();
@@ -103,10 +104,13 @@ public final class ModuleManager {
 		for (Module m : modules) {
 			if (!m.isEnabled()) continue;
 			long start = System.nanoTime();
+			Module was = Module.enter(m);
 			try {
 				m.onTick();
 			} catch (Throwable t) {
 				ErrorGuard.report(m.tickKey, t);
+			} finally {
+				Module.exit(was);
 			}
 			long nanos = System.nanoTime() - start;
 			if (profiling) ModuleProfiler.record(m, ModuleProfiler.Phase.TICK, nanos);

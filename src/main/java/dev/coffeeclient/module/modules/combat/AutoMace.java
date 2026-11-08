@@ -103,4 +103,9 @@ public final class AutoMace extends Module {
 	public String infoString() {
 		return mc().player == null ? null : String.format(java.util.Locale.ROOT, "%.1f", mc().player.fallDistance);
 	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
+	}
 }

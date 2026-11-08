@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.player;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
@@ -38,5 +39,10 @@ public final class HotbarLock extends Module {
 	/** Mixin hook: true = swallow the hotbar scroll. */
 	public static boolean blocksScroll() {
 		return ModuleManager.on(HotbarLock.class) && CoffeeClient.modules().get(HotbarLock.class).blockScroll.get();
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.BACKGROUND;
 	}
 }

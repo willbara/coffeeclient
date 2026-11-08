@@ -109,8 +109,10 @@ public final class BlockActions {
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null || !(item.isHotbar() || item.isOffhand() || item.isMain())) return false;
 		InteractionHand hand = item.isOffhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+		// A higher-tier module holds the hotbar (eating, a totem swap): don't place, and don't turn for it.
+		if (!item.isOffhand() && !item.isMainHand() && !CombatTick.mayUse(CombatTick.Kind.HOTBAR, false)) return false;
 		Runnable action = item.isMain() ? () -> Inv.withItem(item.slot(), false, () -> interact(hit, InteractionHand.MAIN_HAND, swing)) : () -> PacketBatch.run(() -> {
-			if (hand == InteractionHand.MAIN_HAND) Inv.swap(item.slot(), swapBack);
+			if (hand == InteractionHand.MAIN_HAND && !Inv.swap(item.slot(), swapBack)) return;
 			interact(hit, hand, swing);
 			if (swapBack && hand == InteractionHand.MAIN_HAND) Inv.swapBack();
 		});

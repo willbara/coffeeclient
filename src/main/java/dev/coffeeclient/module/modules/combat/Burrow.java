@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.combat;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
 import dev.coffeeclient.setting.BlockListSetting;
@@ -77,6 +78,10 @@ public final class Burrow extends Module {
 		boolean wall = player.horizontalCollision;
 		Rotations.Rotation look = Rotations.needed(params.hitVec());
 		InteractionHand hand = item.isOffhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+		// Claimed before the jump packets go out, so the swap inside cannot be refused halfway.
+		if (hand == InteractionHand.MAIN_HAND && !item.isMainHand() && !CombatTick.mayUse(CombatTick.Kind.HOTBAR, true)) {
+			return "Another module is using the hotbar";
+		}
 		PacketBatch.run(() -> {
 			for (int i = 0; i < JUMP.length; i++) {
 				boolean last = i == JUMP.length - 1;
@@ -93,5 +98,10 @@ public final class Burrow extends Module {
 			player.connection.send(new ServerboundMovePlayerPacket.Pos(x, y + rubberband.get(), z, false, wall));
 		});
 		return null;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

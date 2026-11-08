@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.movement;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.core.Events;
@@ -166,5 +167,10 @@ public final class AntiVoid extends Module {
 		// shortcut: aims straight at the spot, no arc solved; upgrade if far throws fall short
 		if (lastSafe != null) Rotations.rotate(lastSafe.add(0, 1, 0), Rotations.HIGH, use);
 		else Rotations.rotate(p.getYRot(), -90, Rotations.HIGH, use);
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.CRITICAL;
 	}
 }

@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.combat;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.core.Events;
 import dev.coffeeclient.module.Category;
@@ -99,5 +100,10 @@ public final class WindCharge extends Module {
 			player.swing(InteractionHand.MAIN_HAND);
 		}));
 		return true;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

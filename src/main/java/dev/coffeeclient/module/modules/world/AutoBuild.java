@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.world;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.modules.combat.PlaceModule;
 import dev.coffeeclient.setting.BooleanSetting;
@@ -227,5 +228,10 @@ public final class AutoBuild extends PlaceModule {
 			missing++;
 		}
 		return missing;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.UTILITY;
 	}
 }

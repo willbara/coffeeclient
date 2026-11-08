@@ -159,4 +159,9 @@ public final class DTap extends Module {
 	public String infoString() {
 		return base == null ? null : fired + "/2";
 	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
+	}
 }

@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.combat;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.core.Events;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
@@ -103,6 +104,10 @@ public final class AutoTotem extends Module {
 				refill(false);
 				updateMainHand();
 			}
+		});
+		// Before any module ticks: while a totem belongs in the offhand, nothing of a lower tier may touch it.
+		listen(Events.Tick.class, dev.coffeeclient.core.EventBus.HIGH, e -> {
+			if (mc().player != null && wantsOffhand()) holdInventory(CombatTick.Kind.OFFHAND);
 		});
 		listen(Events.GameLeft.class, e -> reset());
 		listen(Events.WorldChange.class, e -> reset());
@@ -481,5 +486,10 @@ public final class AutoTotem extends Module {
 	@Override
 	public boolean hasConfigScreen() {
 		return true;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.CRITICAL;
 	}
 }

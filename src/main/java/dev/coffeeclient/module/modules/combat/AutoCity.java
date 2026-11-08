@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.combat;
 
+import dev.coffeeclient.util.CombatTick;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
@@ -203,5 +204,10 @@ public final class AutoCity extends Module {
 	@Override
 	public String infoString() {
 		return target == null ? null : target.getName().getString();
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

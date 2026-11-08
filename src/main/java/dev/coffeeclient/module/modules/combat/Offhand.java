@@ -117,11 +117,11 @@ public final class Offhand extends Module {
 		// Never pull an apple out from under a bite.
 		if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.OFF_HAND) return;
 		Item want = wanted();
-		if (want == Item.NONE || matches(want, player.getOffhandItem()) || CombatTick.busy(CombatTick.Kind.SWAP, this)) return;
+		if (want == Item.NONE || matches(want, player.getOffhandItem()) || CombatTick.busy(CombatTick.Kind.OFFHAND, this)) return;
 		int source = source(want);
 		if (source < 0) return;
 		if (Inv.swapWithOffhand(source) == Inv.OffhandSwap.NONE) return;
-		CombatTick.claim(CombatTick.Kind.SWAP, this, 0, 2);
+		CombatTick.claim(CombatTick.Kind.OFFHAND, this, inventoryTier().priority, 2);
 		wait = SWAP_WAIT;
 	}
 
@@ -155,5 +155,10 @@ public final class Offhand extends Module {
 	@Override
 	public String infoString() {
 		return isEnabled() && mc().player != null ? wanted().label() : null;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
 	}
 }

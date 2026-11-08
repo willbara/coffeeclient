@@ -3,6 +3,7 @@ package dev.coffeeclient.util;
 import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.core.Events;
 import dev.coffeeclient.hud.HudStats;
+import dev.coffeeclient.module.Module;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -12,9 +13,38 @@ import java.util.Map;
  * tick. A module {@link #claim}s a kind for a few ticks (renewing it while it keeps acting) and
  * {@link #release}s it when it stops; others check {@link #busy} and wait. A claim lasts through the
  * tick after its last one, so the answer doesn't depend on which module ticks first. Client thread only.
+ *
+ * <p>The inventory kinds ({@link Kind#HOTBAR}, {@link Kind#INVENTORY}, {@link Kind#OFFHAND}) are claimed by
+ * {@link Inv} itself, for whichever module is running ({@link Module#acting()}), at that module's
+ * {@link Tier}: a higher tier takes over, an equal or lower one waits. Code outside a module (your own
+ * clicks, macros, screens) is never held back.
  */
 public final class CombatTick {
-	public enum Kind { MELEE, CRYSTAL, PLACE, USE, SWAP }
+	/**
+	 * {@code HOTBAR}: the held slot. {@code INVENTORY}: clicks that move items in your inventory.
+	 * {@code OFFHAND}: what the offhand holds.
+	 */
+	public enum Kind { MELEE, CRYSTAL, PLACE, USE, HOTBAR, INVENTORY, OFFHAND }
+
+	/** How much a module's inventory use matters; fixed per module ({@link Module#inventoryTier()}). */
+	public enum Tier {
+		/** Sorting and tidying, which can always wait. */
+		BACKGROUND(0),
+		/** Tools, farming, building, movement items. */
+		UTILITY(100),
+		/** Fighting: weapons, crystals, anchors, combat placement. */
+		COMBAT(200),
+		/** Eating and potions, which must not be cut off halfway. */
+		SUSTAIN(300),
+		/** Staying alive: totems, clutch saves. */
+		CRITICAL(400);
+
+		public final int priority;
+
+		Tier(int priority) {
+			this.priority = priority;
+		}
+	}
 
 	/** No time update for this long counts as lag (time packets come once a second). */
 	private static final long LAG_MS = 1500;
@@ -42,6 +72,20 @@ public final class CombatTick {
 		if (held != null && held.owner != owner && held.priority >= priority) return false;
 		claims.put(kind, new Claim(owner, priority, tick + ticks));
 		return true;
+	}
+
+	/**
+	 * Whether the running module may use inventory {@code kind} now. With {@code claim} it also takes it
+	 * for this and the next tick (a lasting change); without, it only checks (a change undone in the
+	 * same packet flush, such as a silent swap). Always true outside a module.
+	 */
+	public static boolean mayUse(Kind kind, boolean claim) {
+		Module module = Module.acting();
+		if (module == null) return true;
+		int priority = module.inventoryTier().priority;
+		if (claim) return claim(kind, module, priority, 1);
+		Claim held = live(kind);
+		return held == null || held.owner == module || held.priority < priority;
 	}
 
 	/** Drops every claim {@code owner} holds. */

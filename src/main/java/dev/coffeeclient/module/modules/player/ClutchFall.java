@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.player;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
 import dev.coffeeclient.setting.BooleanSetting;
@@ -108,5 +109,10 @@ public final class ClutchFall extends Module {
 		waterAt = null;
 		bucketFailed = true;
 		return true;
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.CRITICAL;
 	}
 }

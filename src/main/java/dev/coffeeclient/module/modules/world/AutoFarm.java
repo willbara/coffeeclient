@@ -222,7 +222,8 @@ public final class AutoFarm extends Module {
 
 			boolean offhand = food.isOffhand();
 			InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-			boolean swapped = !offhand && !food.isMainHand() && Inv.swap(food.slot(), true);
+			boolean swapped = !offhand && !food.isMainHand();
+			if (swapped && !Inv.swap(food.slot(), true)) return;
 			InteractionResult result = mc().gameMode.interact(p, e, new EntityHitResult(e, e.getBoundingBox().getCenter()), hand);
 			if (result instanceof InteractionResult.Success) {
 				fedAt.put(e.getId(), now + FEED_RETRY_TICKS);

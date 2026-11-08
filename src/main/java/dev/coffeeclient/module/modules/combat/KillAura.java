@@ -503,4 +503,9 @@ public final class KillAura extends Module {
 		Entity target = target();
 		return target == null ? null : target.getName().getString();
 	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.COMBAT;
+	}
 }

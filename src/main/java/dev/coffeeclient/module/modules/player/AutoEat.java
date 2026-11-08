@@ -72,12 +72,14 @@ public final class AutoEat extends Module {
 			else {
 				mc().options.keyUse.setDown(true);
 				CombatTick.claim(CombatTick.Kind.USE, this, 0, 1);
+				// A slot change ends the bite, so keep lower tiers off the hotbar until it is done.
+				holdInventory(CombatTick.Kind.HOTBAR);
 			}
 			return;
 		}
 		if (slot < 0 || p.isUsingItem() || mc().gui.screen() != null) return;
 		if (!emergency && p.getFoodData().getFoodLevel() > hunger.intValue()) return;
-		Inv.swap(slot, true);
+		if (!Inv.swap(slot, true) || !holdInventory(CombatTick.Kind.HOTBAR)) return;
 		mc().options.keyUse.setDown(true);
 		eating = true;
 		CombatTick.claim(CombatTick.Kind.USE, this, 0, 1);
@@ -123,5 +125,10 @@ public final class AutoEat extends Module {
 		boolean aFills = a.nutrition() >= need, bFills = b.nutrition() >= need;
 		if (aFills != bFills) return aFills;
 		return aFills ? a.nutrition() < b.nutrition() : a.nutrition() > b.nutrition();
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.SUSTAIN;
 	}
 }

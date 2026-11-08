@@ -105,7 +105,7 @@ public final class FireworkUse {
 			if (!silent) p.swing(InteractionHand.MAIN_HAND, false);
 		};
 		if (!silent && rocket.isHotbar()) {
-			Inv.swap(rocket.slot(), true);
+			if (!Inv.swap(rocket.slot(), true)) return false;
 			fire.run();
 			Inv.swapBack();
 			return true;

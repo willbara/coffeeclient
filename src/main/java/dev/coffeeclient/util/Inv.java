@@ -33,6 +33,12 @@ import java.util.function.Predicate;
  *
  * <p>Finding and swapping follow {@code InvUtils} (result type, swap with swap-back, immediate
  * slot sync); {@link #select} adds fallback of pulling an item from the main inventory.
+ *
+ * <p><b>Priority.</b> Every change here is gated through {@link CombatTick#mayUse} for the module that is
+ * running: a lasting change (a swap, a click) claims the hotbar, inventory or offhand at that module's
+ * tier, and a change undone in the same flush (a silent swap) only checks that no higher tier holds it.
+ * A refused call does nothing and reports failure ({@code false}, {@link OffhandSwap#NONE}); your own
+ * clicks, macros and screens are never refused.
  */
 public final class Inv {
 	/** Index space of {@code Inventory.getNonEquipmentItems()} plus the offhand. */
@@ -162,6 +168,7 @@ public final class Inv {
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (slot < 0 || slot > 8 || player == null) return false;
 		Inventory inventory = player.getInventory();
+		if (inventory.getSelectedSlot() != slot && !CombatTick.mayUse(CombatTick.Kind.HOTBAR, true)) return false;
 		if (swapBack) {
 			if (previousSlot < 0) previousSlot = inventory.getSelectedSlot();
 		} else {
@@ -177,6 +184,7 @@ public final class Inv {
 		if (previousSlot < 0) return false;
 		int slot = previousSlot;
 		previousSlot = -1;
+		// Refused: a higher tier holds the hotbar now and the slot is theirs; the swap-back is dropped.
 		return swap(slot, false);
 	}
 
@@ -184,10 +192,19 @@ public final class Inv {
 	public static void use(FindItemResult item) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null || mc.gameMode == null || !item.found()) return;
-		boolean off = item.slot() == OFFHAND_INDEX;
-		swap(item.slot(), true);
-		mc.gameMode.useItem(mc.player, off ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
-		swapBack();
+		if (item.slot() == OFFHAND_INDEX) {
+			mc.gameMode.useItem(mc.player, InteractionHand.OFF_HAND);
+			return;
+		}
+		int selected = mc.player.getInventory().getSelectedSlot();
+		if (item.slot() == selected) {
+			mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+			return;
+		}
+		if (item.slot() < 0 || item.slot() > 8 || !CombatTick.mayUse(CombatTick.Kind.HOTBAR, false)) return;
+		selectNow(item.slot());
+		mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+		selectNow(selected);
 	}
 
 	/** Sends the selected hotbar slot now if the server does not have it yet (vanilla waits for the next action). */
@@ -211,6 +228,7 @@ public final class Inv {
 		if (hotbar.found()) return swap(hotbar.slot(), false);
 		FindItemResult main = find(match, 9, 35);
 		if (!main.found() || player.containerMenu != player.inventoryMenu) return false;
+		if (!CombatTick.mayUse(CombatTick.Kind.INVENTORY, true) || !CombatTick.mayUse(CombatTick.Kind.HOTBAR, true)) return false;
 		int free = player.getInventory().getFreeSlot();
 		if (free >= 0 && free < 9) {
 			// Quick-move from the main inventory fills the first empty hotbar slot; the client predicts
@@ -239,7 +257,7 @@ public final class Inv {
 
 	public static void click(int slotId, int button, ContainerInput input) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.gameMode == null) return;
+		if (mc.player == null || mc.gameMode == null || !CombatTick.mayUse(CombatTick.Kind.INVENTORY, true)) return;
 		mc.gameMode.handleContainerInput(mc.player.containerMenu.containerId, slotId, button, input, mc.player);
 	}
 
@@ -251,6 +269,9 @@ public final class Inv {
 	/** Moves (or swaps) the stack in {@code fromId} into {@code toId} using the cursor, in one packet flush. */
 	public static void move(int fromId, int toId) {
 		if (fromId < 0 || toId < 0 || fromId == toId) return;
+		// Claimed up front, so a refusal never leaves an item on the cursor halfway through.
+		if (!CombatTick.mayUse(CombatTick.Kind.INVENTORY, true)) return;
+		if ((fromId == 45 || toId == 45) && !CombatTick.mayUse(CombatTick.Kind.OFFHAND, true)) return;
 
 		PacketBatch.run(() -> {
 			boolean hadEmptyCursor = carriedEmpty();
@@ -290,6 +311,7 @@ public final class Inv {
 	public static OffhandSwap swapWithOffhand(int index) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
+		if (!CombatTick.mayUse(CombatTick.Kind.OFFHAND, true)) return OffhandSwap.NONE;
 		AbstractContainerMenu menu = player.containerMenu;
 		int id = menuSlot(menu, index);
 		if (id != -1) {
@@ -313,6 +335,11 @@ public final class Inv {
 
 	/** Swaps inventory index {@code index} with hotbar slot {@code hotbar} in the open menu; false when the menu lacks the slot. */
 	public static boolean swapWithHotbar(int index, int hotbar) {
+		if (!CombatTick.mayUse(CombatTick.Kind.INVENTORY, true)) return false;
+		return swapWithHotbarNow(index, hotbar);
+	}
+
+	private static boolean swapWithHotbarNow(int index, int hotbar) {
 		Minecraft mc = Minecraft.getInstance();
 		AbstractContainerMenu menu = mc.player.containerMenu;
 		int id = menuSlot(menu, index);
@@ -325,7 +352,7 @@ public final class Inv {
 	 * Runs {@code action} with the item at inventory index {@code index} in the main hand, then puts
 	 * things back, all in one packet flush. {@code silent} selects a hotbar item and reselects the old
 	 * slot; otherwise (or for items outside the hotbar) the item is swap-clicked into the held slot and
-	 * back. False when the item could not be reached.
+	 * back. False when the item could not be reached, or a higher tier holds the hotbar.
 	 */
 	public static boolean withItem(int index, boolean silent, Runnable action) {
 		LocalPlayer player = Minecraft.getInstance().player;
@@ -335,16 +362,20 @@ public final class Inv {
 			PacketBatch.run(action);
 			return true;
 		}
+		// Undone in the same flush, so it only has to yield, not claim.
+		boolean hotbarOnly = silent && index >= 0 && index < 9;
+		if (!CombatTick.mayUse(CombatTick.Kind.HOTBAR, false)) return false;
+		if (!hotbarOnly && !CombatTick.mayUse(CombatTick.Kind.INVENTORY, false)) return false;
 		boolean[] done = {false};
 		PacketBatch.run(() -> {
-			if (silent && index >= 0 && index < 9) {
+			if (hotbarOnly) {
 				selectNow(index);
 				action.run();
 				selectNow(selected);
 				done[0] = true;
-			} else if (swapWithHotbar(index, selected)) {
+			} else if (swapWithHotbarNow(index, selected)) {
 				action.run();
-				swapWithHotbar(index, selected);
+				swapWithHotbarNow(index, selected);
 				done[0] = true;
 			}
 		});

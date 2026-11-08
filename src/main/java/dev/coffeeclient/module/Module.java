@@ -6,6 +6,7 @@ import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.gui.Ui;
 import dev.coffeeclient.hud.HudElement;
 import dev.coffeeclient.module.modules.client.Notifications;
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.util.ErrorGuard;
 import dev.coffeeclient.util.History;
 import dev.coffeeclient.util.WorldProjector;
@@ -23,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A toggleable feature. Subclasses declare settings in their constructor with {@link #setting} and
@@ -55,6 +57,9 @@ public abstract class Module {
 	final ModuleProfiler.Stats perf = new ModuleProfiler.Stats();
 	private final List<Listener<?>> listeners = new ArrayList<>();
 	private boolean listening;
+	/** The module whose code runs now on the client thread (tick, event handler, hook), or null. */
+	private static @Nullable Module acting;
+	private static @Nullable Thread clientThread;
 	/** When this module was last switched off (0 = never), for "recently active" checks. */
 	private long disabledAt;
 
@@ -111,7 +116,12 @@ public abstract class Module {
 		if (isAction()) {
 			if (value) {
 				CoffeeClient.LOG.info("[Module] {} run", name);
-				ErrorGuard.run("action:" + name, this::onAction);
+				Module was = enter(this);
+				try {
+					ErrorGuard.run("action:" + name, this::onAction);
+				} finally {
+					exit(was);
+				}
 			}
 			return;
 		}
@@ -122,12 +132,18 @@ public abstract class Module {
 		CoffeeClient.LOG.info("[Module] {} {}", name, value ? "enabled" : "disabled");
 		if (chatFeedback && !silent && isChatFeedbackEnabled()) chatToggle(value);
 		// Listeners go on before onEnable and come off after onDisable, so both hooks see them attached.
-		if (value) {
-			syncListeners();
-			ErrorGuard.run("enable:" + name, this::onEnable);
-		} else {
-			ErrorGuard.run("disable:" + name, this::onDisable);
-			syncListeners();
+		Module was = enter(this);
+		try {
+			if (value) {
+				syncListeners();
+				ErrorGuard.run("enable:" + name, this::onEnable);
+			} else {
+				ErrorGuard.run("disable:" + name, this::onDisable);
+				syncListeners();
+				CombatTick.release(this);
+			}
+		} finally {
+			exit(was);
 		}
 		CoffeeClient.modules().onToggled(this);
 		ConfigManager.markDirty();
@@ -164,21 +180,88 @@ public abstract class Module {
 
 	protected final <E> void listen(Class<E> type, int priority, Consumer<? super E> handler) {
 		Consumer<E> timed = event -> {
-			if (!ModuleProfiler.active()) {
-				handler.accept(event);
-				return;
-			}
-			long start = System.nanoTime();
+			Module was = enter(this);
 			try {
-				handler.accept(event);
+				if (!ModuleProfiler.active()) {
+					handler.accept(event);
+					return;
+				}
+				long start = System.nanoTime();
+				try {
+					handler.accept(event);
+				} finally {
+					ModuleProfiler.record(this, ModuleProfiler.Phase.EVENT, System.nanoTime() - start);
+				}
 			} finally {
-				ModuleProfiler.record(this, ModuleProfiler.Phase.EVENT, System.nanoTime() - start);
+				exit(was);
 			}
 		};
 		Listener<E> listener = new Listener<>(type, priority, timed, "event:" + type.getSimpleName() + ":" + name);
 		listeners.add(listener);
 		EventBus bus = CoffeeClient.events();
 		if (listening && bus != null) listener.attach(bus);
+	}
+
+	// ---- acting module (inventory priority) ----
+
+	/**
+	 * The module whose code is running now on the client thread: its tick, one of its {@link #listen}
+	 * handlers, its enable/disable hooks, or a rotation callback it queued. Null outside any module (your
+	 * own input, macros, screens). {@link dev.coffeeclient.util.Inv} uses it to claim the inventory at this
+	 * module's {@link #inventoryTier()}.
+	 */
+	public static @Nullable Module acting() {
+		return acting;
+	}
+
+	/** Called once on the client thread at startup; module context is tracked on that thread only. */
+	static void bindClientThread() {
+		clientThread = Thread.currentThread();
+	}
+
+	/** Makes {@code module} the acting one and returns the one before, for {@link #exit}. No-op off the client thread. */
+	static @Nullable Module enter(Module module) {
+		if (Thread.currentThread() != clientThread) return null;
+		Module was = acting;
+		acting = module;
+		return was;
+	}
+
+	static void exit(@Nullable Module was) {
+		if (Thread.currentThread() == clientThread) acting = was;
+	}
+
+	/** Wraps a deferred action (a rotation callback) so it runs as the module that queued it. */
+	public static @Nullable Runnable bindActing(@Nullable Runnable action) {
+		Module owner = acting;
+		if (owner == null || action == null) return action;
+		return () -> {
+			Module was = enter(owner);
+			try {
+				action.run();
+			} finally {
+				exit(was);
+			}
+		};
+	}
+
+	/**
+	 * How much this module's inventory use matters when two modules want the hotbar, the offhand or an
+	 * inventory click in the same tick: a higher tier takes over, an equal or lower one waits. Fixed per
+	 * module; most are {@link CombatTick.Tier#UTILITY}.
+	 */
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.UTILITY;
+	}
+
+	/**
+	 * Keeps {@code kind} for this and the next tick at this module's tier, for something that takes a
+	 * while (eating, drawing a bow, keeping a totem in the offhand). Call every tick it lasts.
+	 *
+	 * @return false while a module of equal or higher tier holds it
+	 */
+	protected final boolean holdInventory(CombatTick.Kind kind) {
+		return CombatTick.claim(kind, this, inventoryTier().priority, 1);
 	}
 
 	/** Attaches or detaches the {@link #listen} handlers to match the enabled state (no-op before the bus exists). */

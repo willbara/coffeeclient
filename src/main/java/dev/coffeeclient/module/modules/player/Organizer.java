@@ -1,5 +1,6 @@
 package dev.coffeeclient.module.modules.player;
 
+import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.core.Events;
@@ -267,6 +268,8 @@ public final class Organizer extends Module {
 			return;
 		}
 		if (!pacer.ready(dumpDelay.intValue())) return;
+		// Wait while a higher tier is clicking, rather than drop this slot from the queue unmoved.
+		if (!CombatTick.mayUse(CombatTick.Kind.INVENTORY, false)) return;
 		Inv.quickMove(dumpQueue.poll());
 	}
 
@@ -491,5 +494,10 @@ public final class Organizer extends Module {
 
 	private static boolean held(int key) {
 		return KeyNames.isBound(key) && KeyNames.isHeld(key);
+	}
+
+	@Override
+	public CombatTick.Tier inventoryTier() {
+		return CombatTick.Tier.BACKGROUND;
 	}
 }

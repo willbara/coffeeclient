@@ -295,7 +295,7 @@ public final class AutoSign extends Module {
 		Vec3 hitAt = Vec3.atCenterOf(pos);
 		BlockHitResult hit = new BlockHitResult(hitAt, Direction.getApproximateNearest(eye.subtract(hitAt)), pos, false);
 		boolean offhand = comb.isOffhand();
-		if (!offhand) Inv.swap(comb.slot(), true);
+		if (!offhand && !Inv.swap(comb.slot(), true)) return;
 		mc.gameMode.useItemOn(mc.player, offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, hit);
 		mc.player.swing(offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
 		if (!offhand) Inv.swapBack();
