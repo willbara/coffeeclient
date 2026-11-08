@@ -366,7 +366,12 @@ public final class Notifier extends Module {
 	private void report(String text) {
 		if (output.get() != Output.CHAT) CoffeeClient.hud().toast(text, Colors.withAlpha(textColor.argb(), 255));
 		if (output.get() != Output.TOAST) chat(Component.literal(text).withColor(textColor.argb() & 0xFFFFFF));
-		else History.add(name(), text); // chat() records the lines it sends
+		else History.add(History.Kind.NOTIFIER, name(), text); // chat() records the lines it sends
+	}
+
+	@Override
+	protected History.Kind historyKind() {
+		return History.Kind.NOTIFIER;
 	}
 
 	@Override

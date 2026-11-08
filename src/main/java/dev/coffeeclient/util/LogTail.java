@@ -32,10 +32,14 @@ public final class LogTail {
 
 	/**
 	 * One log line. {@code continuation} marks stack-trace and wrapped lines that belong to the line
-	 * before; {@code noise} marks known harmless chatter (and its continuations).
+	 * before; {@code noise} marks known harmless chatter (and its continuations); {@code coffee} marks
+	 * lines from Coffee's own logger (and their continuations).
 	 */
-	public record Line(String text, Level level, boolean noise, boolean continuation) {
+	public record Line(String text, Level level, boolean noise, boolean continuation, boolean coffee) {
 	}
+
+	/** Coffee's logger name ({@code CoffeeClient.LOG}). */
+	private static final String COFFEE_LOGGER = "Coffee Client";
 
 	/**
 	 * Messages the game, its libraries and servers print all the time without anything being wrong
@@ -71,8 +75,11 @@ public final class LogTail {
 	private static long errors;
 	private static long warnings;
 	private static long noise;
+	private static long coffee;
 	/** Whether the last whole line was noise, so its stack trace is too (appender thread / back-fill). */
 	private static boolean lastNoise;
+	/** Whether the last whole line came from Coffee's logger, so its stack trace does too. */
+	private static boolean lastCoffee;
 	private static int version;
 
 	private LogTail() {
@@ -106,12 +113,13 @@ public final class LogTail {
 
 	private static void backfill(Path file, long limit) {
 		List<Line> loaded = new ArrayList<>();
-		long e = 0, w = 0, n = 0, quiet = 0;
+		long e = 0, w = 0, n = 0, quiet = 0, ours = 0;
 		try (BufferedReader reader = new BufferedReader(new InputStreamReader(
 			new BoundedInput(Files.newInputStream(file), limit), StandardCharsets.UTF_8))) {
 			String raw;
 			Level previous = Level.INFO;
 			boolean previousNoise = false;
+			boolean previousCoffee = false;
 			while ((raw = reader.readLine()) != null) {
 				Matcher m = FILE_LINE.matcher(raw);
 				if (m.matches()) {
@@ -119,15 +127,18 @@ public final class LogTail {
 					String logger = m.group(2);
 					String text = format(logger, m.group(3));
 					boolean isNoise = noisy(text);
-					loaded.add(new Line(text, level, isNoise, false));
+					boolean isCoffee = COFFEE_LOGGER.equals(logger);
+					loaded.add(new Line(text, level, isNoise, false, isCoffee));
 					previous = level;
 					previousNoise = isNoise;
+					previousCoffee = isCoffee;
 					n++;
 					if (isNoise) quiet++;
+					if (isCoffee) ours++;
 					if (level == Level.ERROR) e++;
 					else if (level == Level.WARN) w++;
 				} else if (!raw.isBlank()) {
-					loaded.add(new Line("    " + raw.strip(), previous, previousNoise, true));
+					loaded.add(new Line("    " + raw.strip(), previous, previousNoise, true, previousCoffee));
 				}
 			}
 		} catch (Exception ex) {
@@ -145,6 +156,7 @@ public final class LogTail {
 			errors += e;
 			warnings += w;
 			noise += quiet;
+			coffee += ours;
 			version++;
 		}
 	}
@@ -163,15 +175,20 @@ public final class LogTail {
 		return "[" + (dot >= 0 ? logger.substring(dot + 1) : logger) + "] " + message;
 	}
 
-	static void add(String text, Level level, boolean continuation) {
+	static void add(String text, Level level, boolean continuation, boolean fromCoffee) {
 		synchronized (LINES) {
 			boolean isNoise = continuation ? lastNoise : noisy(text);
-			if (!continuation) lastNoise = isNoise;
-			LINES.addLast(new Line(text, level, isNoise, continuation));
+			boolean isCoffee = continuation ? lastCoffee : fromCoffee;
+			if (!continuation) {
+				lastNoise = isNoise;
+				lastCoffee = isCoffee;
+			}
+			LINES.addLast(new Line(text, level, isNoise, continuation, isCoffee));
 			while (LINES.size() > capacity) LINES.removeFirst();
 			if (!continuation) {
 				total++;
 				if (isNoise) noise++;
+				if (isCoffee) coffee++;
 				if (level == Level.ERROR) errors++;
 				else if (level == Level.WARN) warnings++;
 			}
@@ -217,6 +234,11 @@ public final class LogTail {
 		return noise;
 	}
 
+	/** Lines written by Coffee's own logger. */
+	public static long coffee() {
+		return coffee;
+	}
+
 	/** Reads at most {@code limit} bytes so back-fill stops where the live appender took over. */
 	private static final class BoundedInput extends java.io.FilterInputStream {
 		private long remaining;
@@ -256,9 +278,9 @@ public final class LogTail {
 			String message = event.getMessage() == null ? "" : event.getMessage().getFormattedMessage();
 			int nl = message.indexOf('\n');
 			if (nl >= 0) message = message.substring(0, nl);
-			add(format(event.getLoggerName(), message), level, false);
+			add(format(event.getLoggerName(), message), level, false, COFFEE_LOGGER.equals(event.getLoggerName()));
 			Throwable thrown = event.getThrown();
-			if (thrown != null) add("    " + thrown, level, true);
+			if (thrown != null) add("    " + thrown, level, true, false);
 		}
 	}
 }

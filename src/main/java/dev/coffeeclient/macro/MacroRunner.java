@@ -338,7 +338,7 @@ final class MacroRunner {
 					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("[Coffee] ").withColor(CoffeeClient.theme().lightAccent() & 0xFFFFFF)
 						.append(Component.literal(r.macro.name + " ").withColor(0xFFFFFF))
 						.append(Component.literal(text).withColor(0xAAAAAA)));
-					History.add(r.macro.name, text);
+					History.add(History.Kind.MACRO, r.macro.name, text);
 				}
 			}
 			case NOTIFY -> {

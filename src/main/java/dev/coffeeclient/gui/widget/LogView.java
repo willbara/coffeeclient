@@ -29,6 +29,8 @@ public class LogView extends Widget {
 	public static final class Filter {
 		public Level level = Level.ALL;
 		public boolean hideNoise;
+		/** Only lines from Coffee's own logger. */
+		public boolean coffeeOnly;
 		public String search = "";
 		private int revision;
 
@@ -38,6 +40,7 @@ public class LogView extends Widget {
 
 		boolean accepts(LogTail.Line line, String query) {
 			if (hideNoise && line.noise()) return false;
+			if (coffeeOnly && !line.coffee()) return false;
 			boolean levelOk = switch (level) {
 				case ALL -> true;
 				case ERRORS -> line.level() == LogTail.Level.ERROR;

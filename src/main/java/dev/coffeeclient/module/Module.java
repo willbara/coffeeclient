@@ -279,7 +279,7 @@ public abstract class Module {
 	protected void notify(String text) {
 		if (!isToastNotificationsEnabled()) return;
 		CoffeeClient.hud().toast(name + ": " + text, CoffeeClient.theme().accent);
-		History.add(name, text);
+		History.add(historyKind(), name, text);
 	}
 
 	private boolean isChatFeedbackEnabled() {
@@ -307,7 +307,7 @@ public abstract class Module {
 		if (mc.player == null) return;
 		Component body = text.getStyle().getColor() == null ? text.copy().withStyle(st -> st.withColor(0xAAAAAA)) : text;
 		mc.gui.hud.getChat().addClientSystemMessage(chatPrefix().copy().append(body));
-		History.add(name, body.getString());
+		History.add(historyKind(), name, body.getString());
 	}
 
 	/** Informational chat line tagged with this module's name. */
@@ -322,7 +322,12 @@ public abstract class Module {
 		mc.gui.hud.getChat().addClientSystemMessage(chatPrefix().copy()
 			.append(Component.literal("is now ").withColor(0xAAAAAA))
 			.append(Component.literal(on ? "ON" : "OFF").withColor(on ? 0x55FF55 : 0xFF5555)));
-		History.add(name, "is now " + (on ? "ON" : "OFF"));
+		History.add(History.Kind.TOGGLE, name, "is now " + (on ? "ON" : "OFF"));
+	}
+
+	/** How this module's chat lines and toasts are filed in the History screen. */
+	protected History.Kind historyKind() {
+		return History.Kind.MESSAGE;
 	}
 
 	/** Modules with many options open a full config window from the ClickGUI instead of expanding inline. */

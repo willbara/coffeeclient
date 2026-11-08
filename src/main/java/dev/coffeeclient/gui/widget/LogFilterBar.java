@@ -10,7 +10,8 @@ import java.util.function.IntSupplier;
 
 /**
  * The log's filter chips: All / Errors / Warnings / Info pick the level shown (each with its count),
- * and Noise hides or shows known harmless chatter. Edits {@link LogView#FILTER}.
+ * Coffee shows only Coffee's own lines, and Noise hides or shows known harmless chatter. Edits
+ * {@link LogView#FILTER}.
  */
 public class LogFilterBar extends Widget {
 	public static final int HEIGHT = 12;
@@ -27,7 +28,8 @@ public class LogFilterBar extends Widget {
 	};
 
 	public LogFilterBar() {
-		tooltip("Filter the log by level", "Noise: known harmless messages (unknown tab entries, offline auth, ...)");
+		tooltip("Filter the log by level", "Coffee: only Coffee Client's own lines",
+			"Noise: known harmless messages (unknown tab entries, offline auth, ...)");
 	}
 
 	private static String text(Chip chip) {
@@ -37,6 +39,10 @@ public class LogFilterBar extends Widget {
 
 	private static String noiseText() {
 		return (LogView.FILTER.hideNoise ? "Noise hidden " : "Noise ") + LogTail.noise();
+	}
+
+	private static String coffeeText() {
+		return "Coffee " + LogTail.coffee();
 	}
 
 	@Override
@@ -58,6 +64,9 @@ public class LogFilterBar extends Widget {
 		String noise = noiseText();
 		int w = Draw.width(noise) + 8;
 		chip(ui, x + width - w, w, noise, LogView.FILTER.hideNoise, t.dimText);
+		String coffee = coffeeText();
+		int cw = Draw.width(coffee) + 8;
+		chip(ui, x + width - w - GAP - cw, cw, coffee, LogView.FILTER.coffeeOnly, t.lightAccent());
 	}
 
 	private void chip(Ui ui, int cx, int w, String label, boolean active, int color) {
@@ -84,6 +93,12 @@ public class LogFilterBar extends Widget {
 		int w = Draw.width(noiseText()) + 8;
 		if (mx >= x + width - w) {
 			LogView.FILTER.hideNoise = !LogView.FILTER.hideNoise;
+			LogView.FILTER.changed();
+			return true;
+		}
+		int cw = Draw.width(coffeeText()) + 8;
+		if (mx >= x + width - w - GAP - cw && mx < x + width - w - GAP) {
+			LogView.FILTER.coffeeOnly = !LogView.FILTER.coffeeOnly;
 			LogView.FILTER.changed();
 			return true;
 		}
