@@ -69,15 +69,17 @@ public class ModuleRow extends Widget {
 			List<Setting<?>> settings = new ArrayList<>();
 			if (module.listable()) settings.add(module.shownInList());
 			settings.addAll(module.settings());
-			editors = CompactSettings.forSettings(module.isToggleable() ? module.keybind() : null, settings);
+			editors = new ArrayList<>(CompactSettings.forSettings(module.isToggleable() ? module.keybind() : null, settings));
+			// After a paste, build the rows again so text fields and lists show the new values.
+			if (dev.coffeeclient.config.ModuleCode.hasSettings(module)) editors.add(new SettingsCodeBar(module, () -> editors = null));
 		}
 		return editors;
 	}
 
 	private int settingsHeight() {
-		if (editors == null) return 0;
+		if (editors == null && !expanded) return 0;
 		int h = 0;
-		for (Widget w : editors) if (shown(w)) h += w.height;
+		for (Widget w : editors()) if (shown(w)) h += w.height;
 		return h + 2;
 	}
 

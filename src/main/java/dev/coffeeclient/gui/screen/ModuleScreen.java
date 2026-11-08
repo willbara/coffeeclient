@@ -37,6 +37,8 @@ public class ModuleScreen extends CoffeeScreen {
 	private final List<Map.Entry<Widget, Setting<?>>> rows = new ArrayList<>();
 	private final List<Map.Entry<Widget, List<Setting<?>>>> headers = new ArrayList<>();
 	private TextField embeddedField;
+	/** Set after a pasted settings code: the next frame builds the window again to show the new values. */
+	private boolean rebuildPending;
 	private ScrollList list;
 	private int frameX, frameY, frameW, frameH, listW, contentY, contentH, settingsW;
 
@@ -110,6 +112,10 @@ public class ModuleScreen extends CoffeeScreen {
 				rows.add(Map.entry(row, s));
 			}
 		}
+		if (dev.coffeeclient.config.ModuleCode.hasSettings(module)) {
+			list.add(new SectionHeader("Share"));
+			list.add(new dev.coffeeclient.gui.widget.SettingsCodeBar(module, () -> rebuildPending = true));
+		}
 
 		embeddedField = null;
 		if (split) {
@@ -150,6 +156,10 @@ public class ModuleScreen extends CoffeeScreen {
 
 	@Override
 	protected void renderContent(Ui ui) {
+		if (rebuildPending) {
+			rebuildPending = false;
+			rebuildWidgets();
+		}
 		for (var e : rows) e.getKey().visible = e.getValue().isVisible();
 		// A section whose settings are all hidden by the current mode hides its title too.
 		for (var e : headers) e.getKey().visible = e.getValue().stream().anyMatch(Setting::isVisible);

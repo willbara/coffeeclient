@@ -68,6 +68,11 @@ public abstract class Setting<T> {
 	}
 
 	/** For editor-only values (e.g. a colour channel in an editor) that must not trigger a config save. */
+	/** False for values that live only this session (buttons, live state); they are not saved or shared. */
+	public boolean isPersistent() {
+		return persistent;
+	}
+
 	public Setting<T> transientValue() {
 		this.persistent = false;
 		return this;
