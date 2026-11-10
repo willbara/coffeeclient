@@ -81,7 +81,7 @@ public final class ConfigManager {
 		if (root == null) {
 			CoffeeClient.LOG.info("No config at {}, using defaults", file);
 		} else {
-			apply(root, false);
+			apply(root, false, false);
 		}
 		ready = true;
 		// Rewrite once so translated 26.3 key codes are not translated again next launch.
@@ -99,13 +99,16 @@ public final class ConfigManager {
 	}
 
 	/**
-	 * Apply a captured snapshot over the live configuration and schedule a save. In a world, modules
+	 * Replace the live configuration with a captured snapshot and schedule a save. In a world, modules
 	 * switch through their enable and disable hooks; in the menus they are restored as at launch.
+	 * Anything the snapshot does not mention (a module or setting added after it was captured, a
+	 * favourite or hidden flag it never had) goes back to its default, so the result does not depend on
+	 * what was loaded before.
 	 */
 	public void applySnapshot(JsonObject root) {
 		ready = false;
 		try {
-			apply(root, Minecraft.getInstance().level != null);
+			apply(root, Minecraft.getInstance().level != null, true);
 		} finally {
 			ready = true;
 		}
@@ -136,32 +139,39 @@ public final class ConfigManager {
 		markDirty();
 	}
 
-	private void apply(JsonObject root, boolean live) {
+	private void apply(JsonObject root, boolean live, boolean reset) {
 		KeybindSetting.readingLegacyCodes(version(root) < 2);
 		try {
-			applyTree(root, live);
+			applyTree(root, live, reset);
 		} finally {
 			KeybindSetting.readingLegacyCodes(false);
 		}
 	}
 
-	/** @param live switch modules with their hooks (after their settings), not just restore the flag */
-	private void applyTree(JsonObject root, boolean live) {
+	/**
+	 * @param live  switch modules with their hooks (after their settings), not just restore the flag
+	 * @param reset put whatever {@code root} leaves out back to its default (profiles); false at launch,
+	 *              where everything still holds its default
+	 */
+	private void applyTree(JsonObject root, boolean live, boolean reset) {
 		JsonObject themeJson = object(root, "theme");
 		// switching presets while reading must not store the (not yet loaded) live look as the old theme's
 		CoffeeClient.theme().loading(true);
 		try {
-			readSettings(root, "theme", CoffeeClient.theme().persistedSettings());
+			readSettings(root, "theme", CoffeeClient.theme().persistedSettings(), reset);
 			CoffeeClient.theme().migrateLegacy(themeJson);
 		} finally {
 			CoffeeClient.theme().loading(false);
 		}
+		readSettings(root, "options", CoffeeClient.options().all(), reset);
 		// Interface scale used to be a theme setting; carry a saved value into the universal option.
 		JsonElement oldScale = themeJson == null ? null : themeJson.get(CoffeeClient.options().interfaceScale.name());
-		if (oldScale != null) CoffeeClient.options().interfaceScale.fromJson(oldScale);
-		readSettings(root, "options", CoffeeClient.options().all());
+		JsonObject optionsJson = object(root, "options");
+		boolean scaleSaved = optionsJson != null && optionsJson.has(CoffeeClient.options().interfaceScale.name());
+		if (oldScale != null && !scaleSaved) CoffeeClient.options().interfaceScale.fromJson(oldScale);
 		JsonObject modules = object(root, "modules");
-		if (modules != null) {
+		// A snapshot with no module list at all still resets every module when asked to.
+		if (modules != null || reset) {
 			// XCarry moved from InventoryTweaks (now Organizer) to Inventory+: carry a saved value over.
 			JsonObject oldTweaks = object(object(modules, "InventoryTweaks"), "settings");
 			JsonObject plus = object(object(modules, "Inventory+"), "settings");
@@ -172,14 +182,21 @@ public final class ConfigManager {
 				JsonObject mj = object(modules, m.name());
 				// A renamed module keeps its old name as an alias, so its saved settings still load.
 				for (int i = 0; mj == null && i < m.aliases().size(); i++) mj = object(modules, m.aliases().get(i));
-				if (mj == null) continue;
 				try {
+					if (mj == null) {
+						if (reset) resetModule(m, live);
+						continue;
+					}
 					Boolean enabled = mj.has("enabled") ? mj.get("enabled").getAsBoolean() : null;
 					if (enabled != null && !live) m.restoreEnabled(enabled);
+					// "favorite" and "hidden" are only written when set, so a missing key means "not set".
 					if (mj.has("favorite")) m.restoreFavorite(mj.get("favorite").getAsBoolean());
+					else if (reset) m.restoreFavorite(false);
 					if (mj.has("keybind")) m.keybind().fromJson(mj.get("keybind"));
+					else if (reset) m.keybind().reset();
 					if (mj.has("hidden")) m.shownInList().set(!mj.get("hidden").getAsBoolean());
-					readSettings(mj, "settings", m.ownSettings());
+					else if (reset) m.shownInList().reset();
+					readSettings(mj, "settings", m.ownSettings(), reset);
 					// onEnable sees the profile's settings, and a module the blocklist forbids here stays off.
 					if (enabled != null && live) m.setEnabledSilently(enabled);
 				} catch (RuntimeException e) {
@@ -191,12 +208,27 @@ public final class ConfigManager {
 		if (hud != null) CoffeeClient.hud().fromJson(hud);
 	}
 
-	private static void readSettings(JsonObject parent, String key, List<Setting<?>> settings) {
+	/** A module the snapshot does not know: defaults, and off. */
+	private static void resetModule(Module m, boolean live) {
+		for (Setting<?> s : m.ownSettings()) if (s.isPersistent()) s.reset();
+		m.keybind().reset();
+		m.shownInList().reset();
+		m.restoreFavorite(false);
+		if (live) m.setEnabledSilently(false);
+		else m.restoreEnabled(false);
+	}
+
+	/**
+	 * Reads the values stored under {@code key} into {@code settings}.
+	 *
+	 * @param reset put a saved setting with no stored value back to its default, instead of leaving it
+	 */
+	static void readSettings(JsonObject parent, String key, List<Setting<?>> settings, boolean reset) {
 		JsonObject obj = object(parent, key);
-		if (obj == null) return;
 		for (Setting<?> s : settings) {
-			JsonElement value = obj.get(s.name());
+			JsonElement value = obj == null ? null : obj.get(s.name());
 			if (value != null) s.fromJson(value);
+			else if (reset && s.isPersistent()) s.reset();
 		}
 	}
 
