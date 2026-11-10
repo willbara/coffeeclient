@@ -62,6 +62,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -868,7 +869,15 @@ public final class StashFinder extends Module {
 		long count = stashes.values().stream().filter(stash -> stash.dimension().equals(dimension) && active(stash)).count();
 		long s = (System.currentTimeMillis() - enabledAt) / 1000;
 		String runtime = s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
-		return List.of(ModuleHudElement.row("Stashes", count), ModuleHudElement.row("Runtime", runtime));
+		List<String[]> lines = new ArrayList<>(3);
+		lines.add(ModuleHudElement.row("Stashes", count));
+		lines.add(ModuleHudElement.row("Runtime", runtime));
+		HistoryRow focus = focusedRow();
+		if (focus != null && mc.player != null && dimension.equals(focus.dimension())) {
+			double d = Math.hypot(focus.x() + 0.5 - mc.player.getX(), focus.z() + 0.5 - mc.player.getZ());
+			lines.add(ModuleHudElement.row("Distance", d >= 1000 ? String.format(Locale.ROOT, "%.1fk", d / 1000) : String.valueOf((int) d)));
+		}
+		return lines;
 	}
 
 	@Override

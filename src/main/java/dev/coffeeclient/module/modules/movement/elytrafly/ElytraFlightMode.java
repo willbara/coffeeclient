@@ -51,14 +51,17 @@ public class ElytraFlightMode {
 			ItemStack chestStack = mc.player.getItemBySlot(EquipmentSlot.CHEST);
 			if (chestStack.is(Items.ELYTRA)
 				&& chestStack.getMaxDamage() - chestStack.getDamageValue() <= elytraFly.replaceDurability.intValue()) {
+				boolean replaced = false;
 				for (int i = 0; i < 36; i++) {
 					ItemStack stack = mc.player.getInventory().getItem(i);
 					if (stack.is(Items.ELYTRA)
 						&& stack.getMaxDamage() - stack.getDamageValue() > elytraFly.replaceDurability.intValue()) {
 						Inv.move(Inv.inventoryId(i), Inv.armorId(EquipmentSlot.CHEST));
+						replaced = true;
 						break;
 					}
 				}
+				if (!replaced) elytraFly.outOfElytras();
 			}
 		}
 	}

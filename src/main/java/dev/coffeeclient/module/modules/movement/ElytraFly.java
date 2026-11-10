@@ -21,6 +21,7 @@ import dev.coffeeclient.module.modules.movement.elytrafly.modes.Hold;
 import dev.coffeeclient.module.modules.movement.elytrafly.modes.Packet;
 import dev.coffeeclient.module.modules.movement.elytrafly.modes.Pitch40;
 import dev.coffeeclient.module.modules.movement.elytrafly.modes.Vanilla;
+import dev.coffeeclient.module.modules.combat.AutoLog;
 import dev.coffeeclient.module.modules.player.ChestSwap;
 import dev.coffeeclient.module.modules.render.Freecam;
 import dev.coffeeclient.util.Coords;
@@ -32,6 +33,7 @@ import dev.coffeeclient.setting.NumberSetting;
 import dev.coffeeclient.setting.Setting;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -264,6 +266,9 @@ public final class ElytraFly extends Module {
 	public final BooleanSetting replace = group(new BooleanSetting("Elytra replace", "Replaces a broken elytra with a new one", false), "Inventory");
 
 	public final NumberSetting replaceDurability = group(new NumberSetting("Replace durability", "The durability threshold your elytra is replaced at", 2, 1, 500, 1)
+		.visibleWhen(replace::get), "Inventory");
+
+	public final BooleanSetting disconnectOnEmpty = group(new BooleanSetting("Disconnect on empty", "Leaves the server when your elytra is worn down and there is no spare left to replace it", false)
 		.visibleWhen(replace::get), "Inventory");
 
 	public final EnumSetting<ChestSwapMode> chestSwap = group(new EnumSetting<>("Chest swap", "Enables ChestSwap when toggling this module", ChestSwapMode.Never), "Inventory");
@@ -773,6 +778,13 @@ public final class ElytraFly extends Module {
 			new Input(held.forward(), held.backward(), held.left(), held.right(), false, held.shift(), held.sprint())));
 		connection.send(new ServerboundPlayerCommandPacket(p, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
 		if (release) connection.send(new ServerboundPlayerInputPacket(held));
+	}
+
+	/** Elytra replace found no spare: leave the server if Disconnect on empty is set. */
+	public void outOfElytras() {
+		if (!disconnectOnEmpty.get()) return;
+		setEnabled(false);
+		AutoLog.disconnect(Component.literal("[ElytraFly] No elytras left to replace with."));
 	}
 
 	/** Used by the modes for debug lines. */
