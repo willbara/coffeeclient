@@ -1,5 +1,6 @@
 package dev.coffeeclient.mixin;
 
+import dev.coffeeclient.command.Commands;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.core.Events;
 import dev.coffeeclient.core.PacketApplyHooks;
@@ -8,6 +9,7 @@ import dev.coffeeclient.module.ModuleManager;
 import dev.coffeeclient.module.modules.misc.ChatEffects;
 import dev.coffeeclient.module.modules.player.NoRotate;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
@@ -46,6 +48,17 @@ abstract class ClientPacketListenerMixin {
 
 	@Unique
 	private boolean coffeeclient$noRotate;
+
+	/**
+	 * Chat commands: a line that starts with the command prefix runs on the client and is never sent.
+	 * This wraps the whole method, so it sees the line as typed, before ChatEffects rewrites it, and it
+	 * covers every sender (the chat box, macros, other modules).
+	 */
+	@WrapMethod(method = "sendChat")
+	private void coffeeclient$commands(String content, Operation<Void> original) {
+		if (Commands.handle(content)) return;
+		original.call(content);
+	}
 
 	/** ChatEffects: rewrite outgoing chat before it is signed (commands go through sendCommand instead). */
 	@ModifyVariable(method = "sendChat", at = @At("HEAD"), argsOnly = true)

@@ -142,6 +142,12 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 				airPlaceHeldUse(context, server);
 				return;
 			}
+			if ("commands".equals(System.getenv("COFFEE_TEST_ONLY"))) {
+				chatCommands(context);
+				chatBoxCompletesCommands(context);
+				holdBindReleases(context);
+				return;
+			}
 			listenersFollowEnabledState(context);
 			silentRotation(context);
 			swapSyncsHeldSlot(context, server);
@@ -153,6 +159,9 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 			macrosRun(context);
 			macrosControlFlow(context);
 			friendsRules(context);
+			chatCommands(context);
+			chatBoxCompletesCommands(context);
+			holdBindReleases(context);
 			windows(context);
 			themesRememberTheirSettings(context);
 			chatTools(context);
@@ -1121,6 +1130,114 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 			boolean restored = step.isEnabled() && !sprint.isEnabled();
 			step.setEnabled(false);
 			check(off && restored, "Panic switches off and restores");
+		});
+	}
+
+	/** A chat line with the command prefix runs on the client and never leaves it; "say" sends its text as chat. */
+	private static void chatCommands(ClientGameTestContext context) {
+		context.runOnClient(mc -> {
+			List<String> sent = new java.util.ArrayList<>();
+			java.util.function.Consumer<Events.PacketSend> spy = e -> {
+				if (e.packet instanceof net.minecraft.network.protocol.game.ServerboundChatPacket chat) sent.add(chat.message());
+			};
+			CoffeeClient.events().subscribe(Events.PacketSend.class, spy);
+			try {
+				var connection = mc.player.connection;
+				Step step = module(Step.class);
+				step.setEnabled(false);
+				connection.sendChat("~toggle Step");
+				boolean on = step.isEnabled();
+				connection.sendChat("~t step off");
+				boolean off = !step.isEnabled();
+				check(on && off && sent.isEmpty(), "~toggle switches a module (on " + on + ", off " + off + ", sent " + sent + ")");
+
+				connection.sendChat("~bind Step f6 hold");
+				boolean bound = step.keybind().key() == com.mojang.blaze3d.platform.InputConstants.KEY_F6 && step.keybind().hold();
+				connection.sendChat("~bind Step none toggle");
+				boolean cleared = !step.keybind().isBound() && !step.keybind().hold();
+				check(bound && cleared, "~bind sets and clears a key with its mode (bound " + bound + ", cleared " + cleared + ")");
+
+				var feedback = module(dev.coffeeclient.module.modules.client.Notifications.class).chatFeedback;
+				boolean feedbackWas = feedback.get();
+				connection.sendChat("~set Notifications " + dev.coffeeclient.command.CommandText.key(feedback.name()) + " toggle");
+				boolean changed = feedback.get() != feedbackWas;
+				feedback.set(feedbackWas);
+				check(changed, "~set changes a setting by its typed name");
+
+				connection.sendChat("~notacommand");
+				connection.sendChat("~");
+				connection.sendChat("~toggle NoSuchModule");
+				check(sent.isEmpty(), "a mistyped command is not sent as chat (sent " + sent + ")");
+
+				connection.sendChat("~say ~hello");
+				connection.sendChat("plain chat");
+				check(sent.equals(List.of("~hello", "plain chat")), "~say and ordinary chat are sent as typed (sent " + sent + ")");
+
+				CoffeeClient.options().commands.set(false);
+				connection.sendChat("~toggle Step");
+				boolean passed = !step.isEnabled() && sent.size() == 3;
+				CoffeeClient.options().commands.set(true);
+				check(passed, "with commands off the line is ordinary chat");
+			} finally {
+				CoffeeClient.events().unsubscribe(Events.PacketSend.class, spy);
+			}
+		});
+	}
+
+	/** The vanilla chat box offers completions for client commands, and still asks the server for "/" commands. */
+	private static void chatBoxCompletesCommands(ClientGameTestContext context) {
+		List<String> commands = offeredInChat(context, "~tog");
+		check(commands.contains("toggle"), "the chat box completes a command name (offered " + commands + ")");
+		List<String> modules = offeredInChat(context, "~toggle Spr");
+		check(modules.contains("Sprint"), "the chat box completes a module name (offered " + modules + ")");
+		List<String> settings = offeredInChat(context, "~set Notifications chat");
+		check(settings.contains("chat-feedback"), "the chat box completes a setting name (offered " + settings + ")");
+		List<String> vanilla = offeredInChat(context, "/hel");
+		check(vanilla.contains("help") && !vanilla.contains("toggle"), "server commands still complete from the server (offered " + vanilla + ")");
+	}
+
+	/** Opens the chat box holding {@code text} and returns what it offers to complete at the end of it. */
+	@SuppressWarnings("unchecked")
+	private static List<String> offeredInChat(ClientGameTestContext context, String text) {
+		context.runOnClient(mc -> mc.gui.setScreen(new net.minecraft.client.gui.screens.ChatScreen(text, false)));
+		context.waitTicks(3);
+		return context.computeOnClient(mc -> {
+			try {
+				var screenField = net.minecraft.client.gui.screens.ChatScreen.class.getDeclaredField("commandSuggestions");
+				screenField.setAccessible(true);
+				Object suggestions = screenField.get(mc.gui.screen());
+				var pendingField = net.minecraft.client.gui.components.CommandSuggestions.class.getDeclaredField("pendingSuggestions");
+				pendingField.setAccessible(true);
+				var pending = (java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>) pendingField.get(suggestions);
+				List<String> offered = pending == null || !pending.isDone() ? List.of()
+					: pending.join().getList().stream().map(com.mojang.brigadier.suggestion.Suggestion::getText).toList();
+				mc.gui.setScreen(null);
+				return offered;
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError("could not read the chat box suggestions", e);
+			}
+		});
+	}
+
+	/** A Hold bind switches its module off on the next tick once the key is no longer down. */
+	private static void holdBindReleases(ClientGameTestContext context) {
+		context.runOnClient(mc -> {
+			Step step = module(Step.class);
+			step.setEnabled(false);
+			step.keybind().set(com.mojang.blaze3d.platform.InputConstants.KEY_F6);
+			step.bindMode().set(dev.coffeeclient.setting.KeybindSetting.Mode.HOLD);
+			// The press arrives as an event; the key itself is not down, as after a release behind a screen.
+			CoffeeClient.events().post(new Events.KeyPress(com.mojang.blaze3d.platform.InputConstants.KEY_F6, 0, 1, 0, false));
+			check(step.isEnabled(), "a Hold bind switches its module on when pressed");
+		});
+		context.waitTicks(2);
+		context.runOnClient(mc -> {
+			Step step = module(Step.class);
+			boolean released = !step.isEnabled();
+			step.keybind().clear();
+			step.bindMode().reset();
+			step.setEnabled(false);
+			check(released, "a Hold bind switches its module off once the key is up");
 		});
 	}
 

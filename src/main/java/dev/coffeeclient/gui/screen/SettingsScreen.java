@@ -1,5 +1,6 @@
 package dev.coffeeclient.gui.screen;
 
+import dev.coffeeclient.command.CommandText;
 import dev.coffeeclient.config.ClientOptions;
 import dev.coffeeclient.config.ConfigBackups;
 import dev.coffeeclient.core.CoffeeClient;
@@ -205,6 +206,15 @@ public class SettingsScreen extends CoffeeScreen {
 			.onChange(str -> {
 				if (!str.isEmpty()) options.logLinesKept.set(Double.parseDouble(str));
 			}), CONTROL_W), options.logLinesKept.description()));
+		row(s, toggle(options.commands));
+		row(s, described(new SettingRow(options.commandPrefix.name(), new TextField()
+			.text(options.commandPrefix.get())
+			.maxLength(1)
+			.centered()
+			.filter(str -> str.isEmpty() || CommandText.prefix(str).equals(str))
+			.onChange(str -> {
+				if (!str.isEmpty()) options.commandPrefix.set(str);
+			}), CONTROL_W), options.commandPrefix.description()));
 	}
 
 	private void buildKeybinds() {

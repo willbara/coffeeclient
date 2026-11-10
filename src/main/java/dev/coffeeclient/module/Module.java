@@ -6,6 +6,7 @@ import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.gui.Ui;
 import dev.coffeeclient.hud.HudElement;
 import dev.coffeeclient.module.modules.client.Notifications;
+import dev.coffeeclient.util.ChatOut;
 import dev.coffeeclient.util.CombatTick;
 import dev.coffeeclient.util.ErrorGuard;
 import dev.coffeeclient.util.History;
@@ -378,8 +379,12 @@ public abstract class Module {
 
 	/** "[Coffee] Name " in the toggle-line style: accent tag, white module name. */
 	private Component chatPrefix() {
-		return Component.literal("[Coffee] ").withColor(CoffeeClient.theme().lightAccent() & 0xFFFFFF)
-			.append(Component.literal(name + " ").withColor(0xFFFFFF));
+		return ChatOut.tag().append(Component.literal(name + " ").withColor(0xFFFFFF));
+	}
+
+	/** True when switching this module prints its own "is now ON/OFF" chat line. */
+	public boolean announcesToggle() {
+		return chatFeedback && isChatFeedbackEnabled();
 	}
 
 	/**
@@ -389,7 +394,7 @@ public abstract class Module {
 	protected void chat(Component text) {
 		Minecraft mc = mc();
 		if (mc.player == null) return;
-		Component body = text.getStyle().getColor() == null ? text.copy().withStyle(st -> st.withColor(0xAAAAAA)) : text;
+		Component body = ChatOut.body(text);
 		mc.gui.hud.getChat().addClientSystemMessage(chatPrefix().copy().append(body));
 		History.add(historyKind(), name, body.getString());
 	}

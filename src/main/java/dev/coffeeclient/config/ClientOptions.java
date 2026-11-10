@@ -3,6 +3,7 @@ package dev.coffeeclient.config;
 import dev.coffeeclient.setting.BooleanSetting;
 import dev.coffeeclient.setting.NumberSetting;
 import dev.coffeeclient.setting.Setting;
+import dev.coffeeclient.setting.StringSetting;
 
 import java.util.List;
 import java.util.Locale;
@@ -26,7 +27,14 @@ public final class ClientOptions {
 		"While a module turns you, move along the look the server sees, with keys picked so you still go where you steer (for anti-cheats that simulate movement)", false);
 	public final NumberSetting rotationJitter = new NumberSetting("Rotation jitter", "Random spread added to module turns, in degrees (0 = off)", 0, 0, 2, 0.05);
 
+	public final BooleanSetting commands = new BooleanSetting("Chat commands",
+		"Run chat lines that start with the command prefix as client commands. They are never sent to the server", true);
+	/** One character; {@code CommandText.prefix} falls back to "~" for anything else. */
+	public final StringSetting commandPrefix = new StringSetting("Command prefix",
+		"The character client commands start with (one character, not /)", "~", 1);
+
 	public List<Setting<?>> all() {
-		return List.of(interfaceScale, logLinesKept, dashboardLogHeight, rotationHold, rotationGcd, rotationJitter, movementFix);
+		return List.of(interfaceScale, logLinesKept, dashboardLogHeight, rotationHold, rotationGcd, rotationJitter, movementFix,
+			commands, commandPrefix);
 	}
 }

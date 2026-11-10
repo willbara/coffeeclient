@@ -37,6 +37,7 @@
 		"ClientPacketListenerMixin",
 		"ClientTelemetryManagerMixin",
 		"ClientTooltipComponentMixin",
+		"CommandSuggestionsMixin",
 		"ConnectionMixin",
 		"DeathScreenMixin",
 		"DebugScreenOverlayMixin",
