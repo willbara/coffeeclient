@@ -1,6 +1,7 @@
 package dev.coffeeclient.setting;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import dev.coffeeclient.config.ConfigManager;
 
 import java.util.List;
@@ -21,6 +22,7 @@ public abstract class Setting<T> {
 	private BooleanSupplier visibility = () -> true;
 	private boolean persistent = true;
 	private String group = "";
+	private List<String> aliases = List.of();
 
 	protected Setting(String name, String description, T defaultValue) {
 		this.name = name;
@@ -35,6 +37,27 @@ public abstract class Setting<T> {
 
 	public String description() {
 		return description;
+	}
+
+	/**
+	 * Earlier names of this setting. A value saved under one of them still loads, so renaming a setting
+	 * does not lose what the user had set.
+	 */
+	@SuppressWarnings("unchecked")
+	public <S extends Setting<T>> S aliases(String... names) {
+		this.aliases = List.of(names);
+		return (S) this;
+	}
+
+	public List<String> aliases() {
+		return aliases;
+	}
+
+	/** This setting's stored value in {@code values}: under its name, else under an alias; null if neither. */
+	public JsonElement storedIn(JsonObject values) {
+		JsonElement value = values.get(name);
+		for (int i = 0; value == null && i < aliases.size(); i++) value = values.get(aliases.get(i));
+		return value;
 	}
 
 	public T get() {

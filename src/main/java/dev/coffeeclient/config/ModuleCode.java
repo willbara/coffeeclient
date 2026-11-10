@@ -160,7 +160,7 @@ public final class ModuleCode {
 		JsonObject before = snapshot(settings);
 		int applied = 0;
 		for (Setting<?> s : settings) {
-			JsonElement value = decoded.settings().get(s.name());
+			JsonElement value = s.storedIn(decoded.settings());
 			try {
 				if (value == null) {
 					s.reset();

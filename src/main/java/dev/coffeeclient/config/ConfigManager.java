@@ -11,7 +11,9 @@ import dev.coffeeclient.util.JsonFiles;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 
@@ -81,6 +83,8 @@ public final class ConfigManager {
 		if (root == null) {
 			CoffeeClient.LOG.info("No config at {}, using defaults", file);
 		} else {
+			// Stringified before it is applied: the migrations below edit the tree in place.
+			backup(JsonFiles.GSON.toJson(root), ConfigBackups.Reason.LAUNCH);
 			apply(root, false, false);
 		}
 		ready = true;
@@ -106,6 +110,40 @@ public final class ConfigManager {
 	 * what was loaded before.
 	 */
 	public void applySnapshot(JsonObject root) {
+		replaceWith(root, ConfigBackups.Reason.PROFILE);
+	}
+
+	/** The backups of the config file, newest first. */
+	public List<ConfigBackups.Backup> backups() {
+		return ConfigBackups.list(file);
+	}
+
+	/**
+	 * Replace the live configuration with a backup (the current one is backed up first).
+	 *
+	 * @return false when the backup could not be read
+	 */
+	public boolean restoreBackup(ConfigBackups.Backup backup) {
+		JsonObject root = JsonFiles.read(backup.file());
+		if (root == null) return false;
+		replaceWith(root, ConfigBackups.Reason.RESTORE);
+		CoffeeClient.LOG.info("Restored the configuration from {}", backup.file().getFileName());
+		return true;
+	}
+
+	/** Keeps a copy of {@code content} in the backups folder, written on the I/O thread. */
+	private void backup(String content, ConfigBackups.Reason reason) {
+		Async.io(() -> {
+			try {
+				ConfigBackups.write(file, content, reason, LocalDateTime.now());
+			} catch (IOException | RuntimeException e) {
+				CoffeeClient.LOG.warn("Could not back up {}: {}", file.getFileName(), e.toString());
+			}
+		});
+	}
+
+	private void replaceWith(JsonObject root, ConfigBackups.Reason reason) {
+		backup(JsonFiles.GSON.toJson(serialize()), reason);
 		ready = false;
 		try {
 			apply(root, Minecraft.getInstance().level != null, true);
@@ -117,6 +155,7 @@ public final class ConfigManager {
 
 	/** Reset everything to defaults (Settings → Reset all settings). */
 	public void resetAll() {
+		backup(JsonFiles.GSON.toJson(serialize()), ConfigBackups.Reason.RESET);
 		ready = false;
 		try {
 			CoffeeClient.theme().loading(true);
@@ -226,7 +265,7 @@ public final class ConfigManager {
 	static void readSettings(JsonObject parent, String key, List<Setting<?>> settings, boolean reset) {
 		JsonObject obj = object(parent, key);
 		for (Setting<?> s : settings) {
-			JsonElement value = obj == null ? null : obj.get(s.name());
+			JsonElement value = obj == null ? null : s.storedIn(obj);
 			if (value != null) s.fromJson(value);
 			else if (reset && s.isPersistent()) s.reset();
 		}

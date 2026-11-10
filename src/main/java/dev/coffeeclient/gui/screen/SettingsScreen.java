@@ -1,6 +1,7 @@
 package dev.coffeeclient.gui.screen;
 
 import dev.coffeeclient.config.ClientOptions;
+import dev.coffeeclient.config.ConfigBackups;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.core.Keybinds;
 import dev.coffeeclient.gui.CoffeeScreen;
@@ -84,6 +85,9 @@ public class SettingsScreen extends CoffeeScreen {
 	private Widget footer;
 	private int frameX, frameY, frameW, frameH;
 	private long resetArmedAt;
+	/** The backup whose Restore button was clicked once, and when: a second click within 3 s restores it. */
+	private ConfigBackups.@Nullable Backup restoreArmed;
+	private long restoreArmedAt;
 
 	public SettingsScreen(@Nullable Screen parent) {
 		super("Settings", parent);
@@ -119,6 +123,7 @@ public class SettingsScreen extends CoffeeScreen {
 		buildOptions();
 		buildKeybinds();
 		buildModuleKeybinds();
+		buildBackups();
 
 		footer = list.add(new CenteredRow(new Button(
 			() -> System.currentTimeMillis() - resetArmedAt < 3000 ? "Click again to confirm" : "Reset all settings",
@@ -257,6 +262,33 @@ public class SettingsScreen extends CoffeeScreen {
 				row(s, row);
 			}
 		}
+	}
+
+	private void buildBackups() {
+		List<ConfigBackups.Backup> backups = CoffeeClient.config().backups();
+		Section s = open("backups", "Config backups", null, true);
+		s.header.badge(backups.size() + " kept");
+		for (ConfigBackups.Backup backup : backups) {
+			Button restore = new Button(() -> armed(backup) ? "Click again" : "Restore", () -> restore(backup));
+			row(s, described(new SettingRow(backup.label(), restore, CONTROL_W),
+				"Replace every setting with this copy. The settings you have now are backed up first."));
+		}
+	}
+
+	private boolean armed(ConfigBackups.Backup backup) {
+		return backup.equals(restoreArmed) && System.currentTimeMillis() - restoreArmedAt < 3000;
+	}
+
+	private void restore(ConfigBackups.Backup backup) {
+		if (!armed(backup)) {
+			restoreArmed = backup;
+			restoreArmedAt = System.currentTimeMillis();
+			return;
+		}
+		restoreArmed = null;
+		boolean ok = CoffeeClient.config().restoreBackup(backup);
+		CoffeeClient.hud().toast(ok ? "Restored settings from " + backup.label() : "That backup could not be read", CoffeeClient.theme().accent);
+		rebuildWidgets();
 	}
 
 	// ---- search / collapse ----

@@ -51,6 +51,22 @@ class ConfigSettingsTest {
 	}
 
 	@Test
+	void aRenamedSettingLoadsTheValueSavedUnderItsOldName() {
+		NumberSetting reach = new NumberSetting("Reach", "", 4, 1, 6, 0.5).aliases("Range");
+		ConfigManager.readSettings(stored(5.5), "settings", List.<Setting<?>>of(reach), true);
+		assertEquals(5.5, reach.get());
+	}
+
+	@Test
+	void theCurrentNameWinsOverAnAlias() {
+		NumberSetting reach = new NumberSetting("Reach", "", 4, 1, 6, 0.5).aliases("Range");
+		JsonObject parent = stored(5.5);
+		parent.getAsJsonObject("settings").addProperty("Reach", 2.5);
+		ConfigManager.readSettings(parent, "settings", List.<Setting<?>>of(reach), false);
+		assertEquals(2.5, reach.get());
+	}
+
+	@Test
 	void sessionOnlySettingsAreNeverReset() {
 		BooleanSetting live = new BooleanSetting("Live", "", false);
 		live.transientValue();
