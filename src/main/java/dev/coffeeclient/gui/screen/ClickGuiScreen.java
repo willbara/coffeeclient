@@ -1,6 +1,7 @@
 package dev.coffeeclient.gui.screen;
 
 import dev.coffeeclient.core.CoffeeClient;
+import dev.coffeeclient.gui.ClickGuiLayout;
 import dev.coffeeclient.gui.CoffeeScreen;
 import dev.coffeeclient.gui.UiState;
 import dev.coffeeclient.gui.widget.Button;
@@ -19,23 +20,15 @@ import net.minecraft.client.input.MouseButtonEvent;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Category columns of module rows. Column positions and collapse state persist for the session. */
+/** Category columns of module rows. Column positions and collapse state are saved in {@link ClickGuiLayout}. */
 public class ClickGuiScreen extends CoffeeScreen {
 	private static final int GAP = 6;
 	private static final int BOTTOM_BAR = 24;
-
-	private record ColumnState(int x, int y, boolean collapsed) {
-	}
-
-	/** Remembered while the game runs; reset with the "Reset layout" button. */
-	private static final Map<Category, ColumnState> LAYOUT = new EnumMap<>(Category.class);
-	private static int layoutForWidth = -1;
 
 	private TextField search;
 	private String hitsFor;
@@ -53,10 +46,6 @@ public class ClickGuiScreen extends CoffeeScreen {
 	@Override
 	protected void build() {
 		int width = layoutWidth(), height = layoutHeight();
-		if (layoutForWidth != width) {
-			LAYOUT.clear();
-			layoutForWidth = width;
-		}
 		Category[] categories = Category.values();
 		int colW = Math.max(84, Math.min(118, (width - 12 - GAP * (categories.length - 1)) / categories.length));
 		int perRow = Math.max(1, Math.min(categories.length, (width - 12 + GAP) / (colW + GAP)));
@@ -74,7 +63,7 @@ public class ClickGuiScreen extends CoffeeScreen {
 			CategoryColumn column = new CategoryColumn(category, CoffeeClient.modules().sortedFor(category), i)
 				.filter(this::matches)
 				.maxBottom(height - BOTTOM_BAR);
-			ColumnState state = LAYOUT.get(category);
+			ClickGuiLayout.Column state = ClickGuiLayout.get(width, category);
 			// wrapped rows: stop above the next row until the user moves the column
 			if (state == null && i / perRow < rows - 1) column.maxBottom(8 + (i / perRow + 1) * rowStep - 4);
 			int cx = state != null ? state.x() : startX + (i % perRow) * (colW + GAP);
@@ -85,7 +74,7 @@ public class ClickGuiScreen extends CoffeeScreen {
 			column.onMoved(() -> {
 				column.clampTo(width, height - BOTTOM_BAR);
 				column.maxBottom(height - BOTTOM_BAR);
-				LAYOUT.put(category, new ColumnState(column.x, column.y, column.collapsed()));
+				ClickGuiLayout.put(width, category, new ClickGuiLayout.Column(column.x, column.y, column.collapsed()));
 			});
 			root.add(column);
 		}
@@ -93,7 +82,7 @@ public class ClickGuiScreen extends CoffeeScreen {
 		int barY = height - BOTTOM_BAR + 5;
 		root.add(search).setBounds(width / 2 - 80, barY, 160, 14);
 		root.add(new Button("Reset layout", () -> {
-			LAYOUT.clear();
+			ClickGuiLayout.clear(width);
 			rebuildWidgets();
 		})).setBounds(width - 78, barY, 72, 14);
 	}

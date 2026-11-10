@@ -3,6 +3,7 @@ package dev.coffeeclient.config;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.coffeeclient.core.CoffeeClient;
+import dev.coffeeclient.gui.ClickGuiLayout;
 import dev.coffeeclient.module.Module;
 import dev.coffeeclient.setting.KeybindSetting;
 import dev.coffeeclient.setting.Setting;
@@ -173,6 +174,7 @@ public final class ConfigManager {
 				m.restoreFavorite(false);
 			}
 			CoffeeClient.hud().resetLayout();
+			ClickGuiLayout.clearAll();
 		} finally {
 			ready = true;
 		}
@@ -249,6 +251,9 @@ public final class ConfigManager {
 		}
 		JsonObject hud = object(root, "hud");
 		if (hud != null) CoffeeClient.hud().fromJson(hud);
+		// Like the HUD layout, a snapshot without one keeps the columns where they are.
+		JsonObject clickGui = object(root, "clickgui");
+		if (clickGui != null) ClickGuiLayout.fromJson(clickGui);
 	}
 
 	/** A module the snapshot does not know: defaults, and off. */
@@ -302,6 +307,7 @@ public final class ConfigManager {
 		}
 		root.add("modules", modules);
 		root.add("hud", CoffeeClient.hud().toJson());
+		root.add("clickgui", ClickGuiLayout.toJson());
 		return root;
 	}
 
