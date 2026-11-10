@@ -136,7 +136,10 @@ public class PacketInspectorScreen extends CoffeeScreen {
 		settings = root.add(new ScrollList().padding(1));
 		settings.setBounds(contentX, contentY, contentW, contentH);
 		Map<String, List<Setting<?>>> groups = new LinkedHashMap<>();
-		if (module.isToggleable() && !module.isAction()) groups.computeIfAbsent("General", g -> new ArrayList<>()).add(module.keybind());
+		if (module.isToggleable() && !module.isAction()) {
+			groups.computeIfAbsent("General", g -> new ArrayList<>()).add(module.keybind());
+			groups.get("General").add(module.bindMode());
+		}
 		if (module.listable()) groups.computeIfAbsent("General", g -> new ArrayList<>()).add(module.shownInList());
 		for (Setting<?> s : module.settings()) {
 			groups.computeIfAbsent(s.group().isEmpty() ? "General" : s.group(), g -> new ArrayList<>()).add(s);

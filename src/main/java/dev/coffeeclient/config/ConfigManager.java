@@ -168,6 +168,7 @@ public final class ConfigManager {
 			for (Module m : CoffeeClient.modules().all()) {
 				m.ownSettings().forEach(Setting::reset);
 				m.keybind().reset();
+				m.bindMode().reset();
 				m.shownInList().reset();
 				m.restoreFavorite(false);
 			}
@@ -233,6 +234,9 @@ public final class ConfigManager {
 					else if (reset) m.restoreFavorite(false);
 					if (mj.has("keybind")) m.keybind().fromJson(mj.get("keybind"));
 					else if (reset) m.keybind().reset();
+					// "bindMode" is only written for Hold.
+					if (mj.has("bindMode")) m.bindMode().fromJson(mj.get("bindMode"));
+					else if (reset) m.bindMode().reset();
 					if (mj.has("hidden")) m.shownInList().set(!mj.get("hidden").getAsBoolean());
 					else if (reset) m.shownInList().reset();
 					readSettings(mj, "settings", m.ownSettings(), reset);
@@ -251,6 +255,7 @@ public final class ConfigManager {
 	private static void resetModule(Module m, boolean live) {
 		for (Setting<?> s : m.ownSettings()) if (s.isPersistent()) s.reset();
 		m.keybind().reset();
+		m.bindMode().reset();
 		m.shownInList().reset();
 		m.restoreFavorite(false);
 		if (live) m.setEnabledSilently(false);
@@ -289,6 +294,7 @@ public final class ConfigManager {
 			if (m.isToggleable()) mj.addProperty("enabled", m.isEnabled());
 			if (m.favorite()) mj.addProperty("favorite", true);
 			mj.add("keybind", m.keybind().toJson());
+			if (m.keybind().hold()) mj.add("bindMode", m.bindMode().toJson());
 			if (!m.shownInList().get()) mj.addProperty("hidden", true);
 			List<Setting<?>> own = m.ownSettings();
 			if (!own.isEmpty()) mj.add("settings", writeSettings(own));

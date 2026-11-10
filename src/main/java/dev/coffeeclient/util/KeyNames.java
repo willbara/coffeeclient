@@ -1,6 +1,7 @@
 package dev.coffeeclient.util;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.glfw.GLFW;
 import dev.coffeeclient.setting.KeybindSetting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -85,7 +86,9 @@ public final class KeyNames {
 				case InputConstants.MOUSE_BUTTON_LEFT -> mouse.isLeftPressed();
 				case InputConstants.MOUSE_BUTTON_MIDDLE -> mouse.isMiddlePressed();
 				case InputConstants.MOUSE_BUTTON_RIGHT -> mouse.isRightPressed();
-				default -> false;
+				// Side buttons: vanilla keeps no state for them, so ask the window.
+				default -> mouseButton(key) >= 0
+					&& GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(), mouseButton(key)) == GLFW.GLFW_PRESS;
 			};
 		}
 		return isKeyDown(key);

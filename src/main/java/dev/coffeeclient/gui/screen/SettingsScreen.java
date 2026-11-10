@@ -251,7 +251,7 @@ public class SettingsScreen extends CoffeeScreen {
 
 					@Override
 					public String display() {
-						return module.keybind().display();
+						return module.keybind().displayWithMode();
 					}
 				});
 				Widget toggle = module.isToggleable()

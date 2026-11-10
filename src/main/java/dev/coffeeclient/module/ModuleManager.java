@@ -25,6 +25,7 @@ import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.util.ErrorGuard;
 import dev.coffeeclient.util.KeyNames;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,8 @@ public final class ModuleManager {
 	private EventBus bus;
 	private final Map<Class<?>, Module> byClass = new java.util.concurrent.ConcurrentHashMap<>();
 	private final Map<String, Long> slowWarned = new HashMap<>();
+	/** Modules switched on by a Hold bind whose key is still down; client thread only. */
+	private final List<Module> heldOn = new ArrayList<>();
 
 	public ModuleManager() {
 		for (Module m : modules) byClass.put(m.getClass(), m);
@@ -100,6 +103,7 @@ public final class ModuleManager {
 	}
 
 	private void tick() {
+		releaseHeld();
 		boolean profiling = ModuleProfiler.active();
 		for (Module m : modules) {
 			if (!m.isEnabled()) continue;
@@ -143,17 +147,32 @@ public final class ModuleManager {
 		toggleBound(KeyNames.mouseKey(e.button), e.action);
 	}
 
-	/** Toggles every module bound to {@code key}, ignoring the action unless a module waits for the release. */
+	/** On a press (1), toggles every module bound to {@code key}, or switches it on for as long as the key is held. */
 	private void toggleBound(int key, int action) {
+		if (action != 1) return;
 		for (Module m : modules) {
 			if (m.keybind().key() != key) continue;
-			// A "press" (1) fires immediately; release-toggle modules wait for the release (0).
-			if (m.toggleOnBindRelease()) {
-				if (action == 0) m.toggle();
-			} else if (action == 1) {
+			if (m.keybind().hold() && m.isToggleable() && !m.isAction()) {
+				m.setEnabled(true);
+				if (m.isEnabled() && !heldOn.contains(m)) heldOn.add(m);
+			} else {
 				m.toggle();
 			}
 		}
+	}
+
+	/**
+	 * Switches off the Hold-bound modules whose key is no longer down. The key is polled here instead of
+	 * waiting for its release event, because that event is not delivered (or is swallowed) when a screen
+	 * opened while the key was held.
+	 */
+	private void releaseHeld() {
+		if (heldOn.isEmpty()) return;
+		heldOn.removeIf(m -> {
+			if (m.keybind().hold() && KeyNames.isHeld(m.keybind().key())) return false;
+			m.setEnabled(false);
+			return true;
+		});
 	}
 
 	void onToggled(Module module) {

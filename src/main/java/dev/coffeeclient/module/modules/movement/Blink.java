@@ -66,7 +66,6 @@ public final class Blink extends Module {
 
 	public Blink() {
 		super("Blink", Category.MOVEMENT, "Suspends your movement on the server while you keep moving.");
-		runInMainMenu(true);
 		color.visibleWhen(() -> renderBox.get() || renderPath.get() || renderOriginal.get() && wireframe.get());
 		wireframe.visibleWhen(renderOriginal::get);
 	}

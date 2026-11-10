@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import dev.coffeeclient.setting.BooleanSetting;
+import dev.coffeeclient.setting.EnumSetting;
 import dev.coffeeclient.setting.KeybindSetting;
 import dev.coffeeclient.setting.Setting;
 
@@ -40,15 +41,13 @@ public abstract class Module {
 	private final List<String> aliases;
 	private final Category category;
 	private final String description;
-	private final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that toggles this module", KeybindSetting.UNBOUND);
+	private final KeybindSetting keybind = new KeybindSetting("Keybind", "Key that toggles this module", KeybindSetting.UNBOUND).withMode();
 	private final BooleanSetting shownInList = new BooleanSetting("In HUD list", "Show this module in the HUD module list while it is on", true);
 	private final List<Setting<?>> settings = new ArrayList<>();
 	private final Set<Setting<?>> shared = new HashSet<>();
 	private boolean enabled;
 	private boolean chatFeedback = true;
-	private boolean toggleOnBindRelease = false;
 	private boolean favorite = false;
-	private boolean runInMainMenu = false;
 	final String tickKey;
 	public final String overlayKey;
 	public final String worldKey;
@@ -87,6 +86,8 @@ public abstract class Module {
 		this.overlayKey = "overlay:" + name;
 		this.worldKey = "world:" + name;
 		this.infoKey = "info:" + name;
+		// An action runs once per press, so there is nothing to hold.
+		bindMode().visibleWhen(() -> !isAction());
 	}
 
 	/** Declare a setting owned (and persisted) by this module. */
@@ -468,16 +469,6 @@ public abstract class Module {
 		return this;
 	}
 
-	/** Toggle on key release instead of key press (avoids re-toggling on auto-repeat). */
-	public boolean toggleOnBindRelease() {
-		return toggleOnBindRelease;
-	}
-
-	public Module toggleOnBindRelease(boolean value) {
-		this.toggleOnBindRelease = value;
-		return this;
-	}
-
 	/** Favourites are pinned to the top of the ClickGUI. */
 	public boolean favorite() {
 		return favorite;
@@ -494,16 +485,6 @@ public abstract class Module {
 		this.favorite = value;
 	}
 
-	/** Keep ticking even in the main menu (no world loaded). */
-	public boolean runInMainMenu() {
-		return runInMainMenu;
-	}
-
-	public Module runInMainMenu(boolean value) {
-		this.runInMainMenu = value;
-		return this;
-	}
-
 	public Category category() {
 		return category;
 	}
@@ -514,6 +495,11 @@ public abstract class Module {
 
 	public KeybindSetting keybind() {
 		return keybind;
+	}
+
+	/** Whether the key toggles this module or keeps it on while held (saved as a module flag, like the keybind). */
+	public EnumSetting<KeybindSetting.Mode> bindMode() {
+		return java.util.Objects.requireNonNull(keybind.mode());
 	}
 
 	/** Whether the HUD module list shows this module while it is on (saved as a module flag, like the keybind). */

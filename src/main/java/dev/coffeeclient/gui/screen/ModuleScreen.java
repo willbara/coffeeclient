@@ -96,7 +96,10 @@ public class ModuleScreen extends CoffeeScreen {
 		list.setBounds(frameX + 1, contentY + 1, settingsW - 2, contentH - 2);
 
 		Map<String, List<Setting<?>>> groups = new LinkedHashMap<>();
-		if (module.isToggleable() && !module.isAction()) groups.computeIfAbsent("General", g -> new ArrayList<>()).add(module.keybind());
+		if (module.isToggleable() && !module.isAction()) {
+			groups.computeIfAbsent("General", g -> new ArrayList<>()).add(module.keybind());
+			groups.get("General").add(module.bindMode());
+		}
 		if (module.listable()) groups.computeIfAbsent("General", g -> new ArrayList<>()).add(module.shownInList());
 		for (Setting<?> s : module.settings()) {
 			if (split && s == embedded) continue;

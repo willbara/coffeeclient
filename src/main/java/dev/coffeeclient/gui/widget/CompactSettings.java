@@ -40,7 +40,10 @@ public final class CompactSettings {
 	/** Build editors for a module's keybind and settings, grouped like the module screen (ungrouped first). */
 	public static List<Widget> forSettings(KeybindSetting keybind, List<Setting<?>> settings) {
 		List<Widget> out = new ArrayList<>();
-		if (keybind != null) out.add(new KeyRow(keybind));
+		if (keybind != null) {
+			out.add(new KeyRow(keybind));
+			if (keybind.mode() != null) out.add(new EnumRow(keybind.mode()));
+		}
 		Map<String, List<Setting<?>>> groups = new LinkedHashMap<>();
 		groups.put("", new ArrayList<>());
 		for (Setting<?> s : settings) groups.computeIfAbsent(s.group(), g -> new ArrayList<>()).add(s);
