@@ -1,8 +1,7 @@
 package dev.coffeeclient.command;
 
+import dev.coffeeclient.setting.Setting;
 import org.jspecify.annotations.Nullable;
-
-import java.util.Locale;
 
 /** Text rules of the command system, free of Minecraft types so they can be tested. */
 public final class CommandText {
@@ -35,12 +34,7 @@ public final class CommandText {
 	 * hold. "Replace durability" becomes {@code replace-durability}.
 	 */
 	public static String key(String name) {
-		StringBuilder out = new StringBuilder(name.length());
-		for (char c : name.trim().toLowerCase(Locale.ROOT).toCharArray()) {
-			if (c == ' ') out.append('-');
-			else if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' || c == '+') out.append(c);
-		}
-		return out.toString();
+		return Setting.key(name);
 	}
 
 	/** The first word of a command body ("toggle" in "toggle Sprint on"). */

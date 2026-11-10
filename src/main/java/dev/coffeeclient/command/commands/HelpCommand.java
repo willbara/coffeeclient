@@ -9,7 +9,8 @@ import dev.coffeeclient.command.Commands;
 import net.minecraft.client.multiplayer.ClientSuggestionProvider;
 import net.minecraft.network.chat.Component;
 
-import java.util.Collection;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class HelpCommand extends Command {
 	public HelpCommand() {
@@ -20,7 +21,9 @@ public final class HelpCommand extends Command {
 	protected void build(LiteralArgumentBuilder<ClientSuggestionProvider> root) {
 		root.executes(context -> {
 			for (Command command : Commands.all()) {
-				Commands.reply(Component.literal(Commands.prefix() + command.name()).withColor(0xFFFFFF)
+				List<String> forms = forms(command, context.getSource());
+				Commands.reply(Commands.link(Commands.prefix() + command.name(), 0xFFFFFF, Commands.prefix() + command.name(),
+						Commands.prefix() + command.name() + " ", forms.toArray(String[]::new))
 					.append(Component.literal("  " + command.description()).withColor(0xAAAAAA)));
 			}
 			return DONE;
@@ -33,12 +36,21 @@ public final class HelpCommand extends Command {
 		Command command = Commands.byName(word);
 		if (command == null) throw fail("No command named " + word);
 		reply(command.description());
-		String start = Commands.prefix() + command.name();
-		CommandNode<ClientSuggestionProvider> node = Commands.dispatcher().getRoot().getChild(command.name());
-		Collection<String> forms = Commands.dispatcher().getSmartUsage(node, source).values();
-		if (node.getCommand() != null || forms.isEmpty()) Commands.reply(Component.literal(start).withColor(0xFFFFFF));
-		for (String form : forms) Commands.reply(Component.literal(start + " " + form).withColor(0xFFFFFF));
+		for (String form : forms(command, source)) {
+			Commands.reply(Commands.link(form, 0xFFFFFF, form, Commands.prefix() + command.name() + " "));
+		}
 		if (!command.aliases().isEmpty()) reply("Also: " + Commands.prefix() + String.join(", " + Commands.prefix(), command.aliases()));
 		return DONE;
+	}
+
+	/** Every way to write {@code command}, as full lines ("~toggle <module> [on|off]"). */
+	private static List<String> forms(Command command, ClientSuggestionProvider source) {
+		String start = Commands.prefix() + command.name();
+		CommandNode<ClientSuggestionProvider> node = Commands.dispatcher().getRoot().getChild(command.name());
+		List<String> forms = new ArrayList<>();
+		if (node.getCommand() != null) forms.add(start);
+		for (String form : Commands.dispatcher().getSmartUsage(node, source).values()) forms.add(start + " " + form);
+		if (forms.isEmpty()) forms.add(start);
+		return forms;
 	}
 }

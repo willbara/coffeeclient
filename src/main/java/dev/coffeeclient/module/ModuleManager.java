@@ -22,8 +22,13 @@ import dev.coffeeclient.module.modules.player.*;
 import dev.coffeeclient.module.modules.render.*;
 import dev.coffeeclient.module.modules.world.*;
 import dev.coffeeclient.core.CoffeeClient;
+import dev.coffeeclient.util.ChatOut;
 import dev.coffeeclient.util.ErrorGuard;
 import dev.coffeeclient.util.KeyNames;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -102,7 +107,44 @@ public final class ModuleManager {
 		bus.subscribe(Events.MouseClick.class, this::onMouseClick);
 	}
 
+	// ---- bind to the next key pressed ----
+
+	/** How long {@link #listenForBind} waits for a key, in ticks. */
+	private static final int BIND_WAIT_TICKS = 300;
+	private @Nullable Module bindTarget;
+	private int bindTicksLeft;
+
+	/**
+	 * Binds {@code module} to the next key or mouse button pressed in the game (not in a screen). Esc keeps
+	 * the old key, and so does pressing nothing for a while.
+	 */
+	public void listenForBind(Module module) {
+		bindTarget = module;
+		bindTicksLeft = BIND_WAIT_TICKS;
+	}
+
+	/** The module waiting for a key, or null. */
+	public @Nullable Module bindListeningFor() {
+		return bindTarget;
+	}
+
+	private void captureBind(int key) {
+		Module module = bindTarget;
+		bindTarget = null;
+		if (module == null) return;
+		if (key == InputConstants.KEY_ESCAPE) {
+			ChatOut.line(Component.literal(module.name() + " keeps " + (module.keybind().isBound() ? module.keybind().displayWithMode() : "no key")));
+			return;
+		}
+		module.keybind().set(key);
+		ChatOut.line(Component.literal(module.name() + " bound to " + module.keybind().displayWithMode()));
+	}
+
 	private void tick() {
+		if (bindTarget != null && --bindTicksLeft <= 0) {
+			ChatOut.line(Component.literal("Stopped waiting for a key for " + bindTarget.name()));
+			bindTarget = null;
+		}
 		releaseHeld();
 		boolean profiling = ModuleProfiler.active();
 		for (Module m : modules) {
@@ -138,12 +180,23 @@ public final class ModuleManager {
 
 	private void onKey(Events.KeyPress e) {
 		if (e.isCancelled() || e.screenOpen() || e.key() < 0) return;
+		// The key that answers a "bind" command is taken here and goes no further.
+		if (bindTarget != null && e.action() == 1) {
+			captureBind(e.key());
+			e.cancel();
+			return;
+		}
 		toggleBound(e.key(), e.action());
 	}
 
 	/** Mouse buttons work as keybinds too; the mouse mixin only posts these in-game, so no screen check. */
 	private void onMouseClick(Events.MouseClick e) {
 		if (e.isCancelled()) return;
+		if (bindTarget != null && e.action == 1) {
+			captureBind(KeyNames.mouseKey(e.button));
+			e.cancel();
+			return;
+		}
 		toggleBound(KeyNames.mouseKey(e.button), e.action);
 	}
 

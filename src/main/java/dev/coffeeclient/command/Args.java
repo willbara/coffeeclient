@@ -11,13 +11,8 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
-import dev.coffeeclient.setting.BooleanSetting;
-import dev.coffeeclient.setting.EnumSetting;
 import dev.coffeeclient.setting.KeybindSetting;
-import dev.coffeeclient.setting.Labeled;
-import dev.coffeeclient.setting.NumberSetting;
 import dev.coffeeclient.setting.Setting;
-import dev.coffeeclient.setting.StringSetting;
 import dev.coffeeclient.util.KeyNames;
 import net.minecraft.commands.SharedSuggestionProvider;
 import org.jspecify.annotations.Nullable;
@@ -87,86 +82,45 @@ public final class Args {
 	}
 
 	public static @Nullable Setting<?> setting(Module module, String typed) {
-		String key = CommandText.key(typed);
-		for (Setting<?> s : settings(module)) if (CommandText.key(s.name()).equals(key)) return s;
-		return null;
+		return setting(settings(module), typed);
 	}
 
 	public static List<String> settingKeys(Module module) {
-		return settings(module).stream().map(s -> CommandText.key(s.name())).toList();
+		return keys(settings(module));
 	}
 
-	/** True when {@link #apply} can set this kind of setting from text. */
-	public static boolean typable(Setting<?> setting) {
-		return setting instanceof BooleanSetting || setting instanceof NumberSetting || setting instanceof EnumSetting<?>
-			|| setting instanceof StringSetting;
+	public static List<String> keys(List<Setting<?>> settings) {
+		return settings.stream().map(s -> CommandText.key(s.name())).toList();
 	}
 
-	/** Values worth offering for {@code setting} while its value is typed. */
-	public static List<String> valueHints(Setting<?> setting) {
-		if (setting instanceof BooleanSetting) return List.of("true", "false", "toggle");
-		if (setting instanceof EnumSetting<?> e) return enumKeys(e);
-		return List.of();
-	}
-
-	/**
-	 * Sets {@code setting} from typed text.
-	 *
-	 * @return null on success, else why the text was not accepted
-	 */
-	public static @Nullable String apply(Setting<?> setting, String text) {
-		String value = text.trim();
-		switch (setting) {
-			case BooleanSetting b -> {
-				switch (value.toLowerCase(Locale.ROOT)) {
-					case "true", "on", "yes", "1" -> b.set(true);
-					case "false", "off", "no", "0" -> b.set(false);
-					case "toggle" -> b.toggle();
-					default -> {
-						return "Use true, false or toggle";
-					}
-				}
-			}
-			case NumberSetting n -> {
-				try {
-					double number = Double.parseDouble(value);
-					if (!Double.isFinite(number)) return "That is not a number";
-					n.set(number);
-				} catch (NumberFormatException e) {
-					return "That is not a number";
-				}
-			}
-			case EnumSetting<?> e -> {
-				if (!setEnum(e, value)) return "Use one of: " + String.join(", ", enumKeys(e));
-			}
-			case StringSetting s -> s.set(value);
-			default -> {
-				return "This setting can only be changed in the GUI";
-			}
-		}
+	/** The setting in {@code settings} typed as {@code typed}, or null. */
+	public static @Nullable Setting<?> setting(List<Setting<?>> settings, String typed) {
+		String key = CommandText.key(typed);
+		for (Setting<?> s : settings) if (CommandText.key(s.name()).equals(key)) return s;
 		return null;
 	}
 
-	private static <E extends Enum<E>> List<String> enumKeys(EnumSetting<E> setting) {
-		List<String> keys = new ArrayList<>();
-		for (E constant : setting.get().getDeclaringClass().getEnumConstants()) keys.add(CommandText.key(label(constant)));
-		return keys;
+	/**
+	 * Completes the value being typed for {@code setting}. Only the last word is completed, so
+	 * "add dia" offers "minecraft:diamond_ore" after the "add".
+	 */
+	public static CompletableFuture<Suggestions> suggestValue(@Nullable Setting<?> setting, SuggestionsBuilder builder) {
+		if (setting == null) return builder.buildFuture();
+		String typed = builder.getRemaining();
+		int space = typed.lastIndexOf(' ');
+		String earlier = space < 0 ? "" : typed.substring(0, space).trim();
+		String word = typed.substring(space + 1);
+		SuggestionsBuilder last = builder.createOffset(builder.getStart() + space + 1);
+		for (String option : setting.suggestions(earlier)) if (completes(option, word)) last.suggest(option);
+		return last.buildFuture();
 	}
 
-	private static <E extends Enum<E>> boolean setEnum(EnumSetting<E> setting, String typed) {
-		String key = CommandText.key(typed);
-		for (E constant : setting.get().getDeclaringClass().getEnumConstants()) {
-			if (CommandText.key(label(constant)).equals(key) || CommandText.key(constant.name()).equals(key)) {
-				setting.set(constant);
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private static String label(Enum<?> constant) {
-		// Unlabelled constants show as their name with spaces, as in EnumSetting.display().
-		return constant instanceof Labeled l ? l.label() : constant.name().replace('_', ' ');
+	/** True when {@code option} starts with {@code word}, with or without its namespace ("dia" fits "minecraft:diamond"). */
+	public static boolean completes(String option, String word) {
+		String o = option.toLowerCase(Locale.ROOT), w = word.toLowerCase(Locale.ROOT);
+		if (o.startsWith(w)) return true;
+		int colon = o.indexOf(':');
+		return colon >= 0 && o.startsWith(w, colon + 1);
 	}
 
 	// ---- keys ----

@@ -39,6 +39,24 @@ class CommandsTest {
 	}
 
 	@Test
+	void fixedWordsWinOverAModuleName() {
+		// "layout" and "bind" must not be read as the <module> of "reset <module>".
+		assertNotNull(Commands.dispatcher().parse("reset layout hud", null).getContext().getLastChild().getCommand());
+		assertNotNull(Commands.dispatcher().parse("reset layout clickgui", null).getContext().getLastChild().getCommand());
+		assertNotNull(Commands.dispatcher().parse("open clickgui", null).getContext().getCommand());
+		assertNull(Commands.dispatcher().parse("open", null).getContext().getCommand());
+	}
+
+	@Test
+	void valuesCompleteWithOrWithoutTheirNamespace() {
+		assertTrue(Args.completes("minecraft:diamond_ore", "dia"));
+		assertTrue(Args.completes("minecraft:diamond_ore", "minecraft:d"));
+		assertTrue(Args.completes("Toggle", "tog"));
+		assertTrue(Args.completes("anything", ""));
+		assertFalse(Args.completes("minecraft:stone", "dia"));
+	}
+
+	@Test
 	void anUnknownWordIsNotACommand() {
 		assertNull(Commands.dispatcher().getRoot().getChild("notacommand"));
 		assertNull(Commands.byName("notacommand"));

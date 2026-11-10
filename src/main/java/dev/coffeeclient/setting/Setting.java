@@ -4,7 +4,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.coffeeclient.config.ConfigManager;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
@@ -124,6 +127,44 @@ public abstract class Setting<T> {
 
 	public boolean isVisible() {
 		return visibility.getAsBoolean();
+	}
+
+	// ---- typed text (chat commands) ----
+
+	/** True when {@link #parse} can set this kind of setting from typed text. */
+	public boolean typable() {
+		return false;
+	}
+
+	/**
+	 * Sets this setting from typed text.
+	 *
+	 * @return null when it was set, else why the text was not accepted
+	 */
+	public @Nullable String parse(String text) {
+		return "This setting can only be changed in the GUI";
+	}
+
+	/**
+	 * What could be typed next in a value for {@link #parse}.
+	 *
+	 * @param earlier the words of the value already typed before the one being completed ("" for the first)
+	 */
+	public List<String> suggestions(String earlier) {
+		return List.of();
+	}
+
+	/**
+	 * A name as it is typed in a command: lower case, spaces as dashes, and nothing a command word cannot
+	 * hold. "Replace durability" becomes {@code replace-durability}.
+	 */
+	public static String key(String name) {
+		StringBuilder out = new StringBuilder(name.length());
+		for (char c : name.trim().toLowerCase(Locale.ROOT).toCharArray()) {
+			if (c == ' ') out.append('-');
+			else if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.' || c == '+') out.append(c);
+		}
+		return out.toString();
 	}
 
 	public abstract JsonElement toJson();

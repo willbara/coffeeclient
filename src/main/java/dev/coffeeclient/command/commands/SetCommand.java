@@ -6,9 +6,13 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.coffeeclient.command.Args;
 import dev.coffeeclient.command.Command;
+import dev.coffeeclient.command.CommandText;
+import dev.coffeeclient.command.Commands;
 import dev.coffeeclient.module.Module;
 import dev.coffeeclient.setting.Setting;
 import net.minecraft.client.multiplayer.ClientSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
 import java.util.List;
 
@@ -22,8 +26,7 @@ public final class SetCommand extends Command {
 		root.then(argument("module", Args.module())
 			.executes(context -> {
 				Module module = Args.module(context);
-				List<String> keys = Args.settingKeys(module);
-				reply(keys.isEmpty() ? module.name() + " has no settings" : module.name() + ": " + String.join(", ", keys));
+				list(module.name(), Args.settings(module), Commands.prefix() + "set " + module.name() + " ");
 				return DONE;
 			})
 			.then(argument("setting", StringArgumentType.word())
@@ -34,14 +37,27 @@ public final class SetCommand extends Command {
 					return DONE;
 				})
 				.then(argument("value", StringArgumentType.greedyString())
-					.suggests((context, builder) -> suggest(() -> Args.valueHints(settingOrNull(context))).getSuggestions(context, builder))
+					.suggests((context, builder) -> Args.suggestValue(
+						Args.setting(Args.module(context), StringArgumentType.getString(context, "setting")), builder))
 					.executes(context -> {
 						Setting<?> setting = setting(context);
-						String problem = Args.apply(setting, StringArgumentType.getString(context, "value"));
+						String problem = setting.parse(StringArgumentType.getString(context, "value"));
 						if (problem != null) throw fail(problem);
 						reply(Args.module(context).name() + " " + setting.name() + " set to " + setting.display());
 						return DONE;
 					}))));
+	}
+
+	/** One line of setting names; each shows its value and description on hover and starts a command when clicked. */
+	static void list(String owner, List<Setting<?>> settings, String command) {
+		if (settings.isEmpty()) {
+			reply(owner + " has no settings");
+			return;
+		}
+		List<MutableComponent> parts = settings.stream().map(s -> Commands.link(CommandText.key(s.name()),
+			s.typable() ? 0xFFFFFF : 0xAAAAAA, s.name() + ": " + s.display(), command + CommandText.key(s.name()) + " ",
+			s.description(), s.typable() ? null : "Changed in the GUI only")).toList();
+		Commands.reply(Commands.join(Component.literal(owner + ": ").withColor(0xAAAAAA), parts));
 	}
 
 	static Setting<?> setting(CommandContext<ClientSuggestionProvider> context) throws CommandSyntaxException {
@@ -50,10 +66,5 @@ public final class SetCommand extends Command {
 		Setting<?> setting = Args.setting(module, typed);
 		if (setting == null) throw fail(module.name() + " has no setting named " + typed);
 		return setting;
-	}
-
-	/** The setting typed so far, or null when no setting has that name. */
-	private static Setting<?> settingOrNull(CommandContext<ClientSuggestionProvider> context) {
-		return Args.setting(Args.module(context), StringArgumentType.getString(context, "setting"));
 	}
 }

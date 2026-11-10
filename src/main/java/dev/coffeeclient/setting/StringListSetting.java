@@ -102,4 +102,36 @@ public class StringListSetting extends Setting<List<String>> {
 		if (value.isEmpty()) return "empty";
 		return value.size() == 1 ? value.getFirst() : value.size() + " entries";
 	}
+
+	// ---- typed text (chat commands) ----
+
+	@Override
+	public boolean typable() {
+		return true;
+	}
+
+	/** {@code add <text>}, {@code remove <text>} or {@code clear}. */
+	@Override
+	public @org.jspecify.annotations.Nullable String parse(String text) {
+		String[] words = text.trim().split("\\s+", 2);
+		String action = words[0].toLowerCase(java.util.Locale.ROOT);
+		if (action.equals("clear") && words.length == 1) {
+			set(List.of());
+			return null;
+		}
+		if (words.length < 2 || !action.equals("add") && !action.equals("remove")) return "Use add <text>, remove <text> or clear";
+		int before = value.size();
+		if (action.equals("add")) {
+			add(words[1]);
+			return value.size() > before ? null : "That entry is already listed, or the list is full";
+		}
+		remove(words[1].trim());
+		return value.size() < before ? null : words[1].trim() + " is not listed";
+	}
+
+	@Override
+	public List<String> suggestions(String earlier) {
+		if (earlier.isEmpty()) return List.of("add", "remove", "clear");
+		return earlier.equalsIgnoreCase("remove") ? value : List.of();
+	}
 }

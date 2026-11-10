@@ -144,6 +144,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 			}
 			if ("commands".equals(System.getenv("COFFEE_TEST_ONLY"))) {
 				chatCommands(context);
+				commandExtras(context);
 				chatBoxCompletesCommands(context);
 				holdBindReleases(context);
 				return;
@@ -160,6 +161,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 			macrosControlFlow(context);
 			friendsRules(context);
 			chatCommands(context);
+			commandExtras(context);
 			chatBoxCompletesCommands(context);
 			holdBindReleases(context);
 			windows(context);
@@ -1184,6 +1186,103 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** The module name and typed setting name of the first saved, multi-entry setting of {@code type}. */
+	private static String[] firstSetting(Class<? extends dev.coffeeclient.setting.Setting<?>> type) {
+		for (Module m : CoffeeClient.modules().all()) {
+			for (var setting : m.ownSettings()) {
+				if (!type.isInstance(setting) || !setting.isPersistent()) continue;
+				if (setting instanceof dev.coffeeclient.setting.IdListSetting ids && ids.isSingle()) continue;
+				return new String[] {m.name(), dev.coffeeclient.command.CommandText.key(setting.name())};
+			}
+		}
+		throw new AssertionError("no module has a " + type.getSimpleName());
+	}
+
+	/** Binding by key press, options, list and colour values, wider resets, Starscript in say, profiles and screens. */
+	private static void commandExtras(ClientGameTestContext context) {
+		final int f7 = com.mojang.blaze3d.platform.InputConstants.KEY_F7;
+		context.runOnClient(mc -> {
+			var connection = mc.player.connection;
+			var bus = CoffeeClient.events();
+			Step step = module(Step.class);
+			step.setEnabled(false);
+
+			connection.sendChat("~bind Step hold");
+			boolean waiting = CoffeeClient.modules().bindListeningFor() == step;
+			Events.KeyPress press = bus.post(new Events.KeyPress(f7, 0, 1, 0, false));
+			boolean bound = step.keybind().key() == f7 && step.keybind().hold() && press.isCancelled() && !step.isEnabled()
+				&& CoffeeClient.modules().bindListeningFor() == null;
+			check(waiting && bound, "~bind takes the next key pressed (waiting " + waiting + ", bound " + bound + ")");
+
+			connection.sendChat("~bind Step");
+			bus.post(new Events.KeyPress(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, 0, 1, 0, false));
+			check(step.keybind().key() == f7 && CoffeeClient.modules().bindListeningFor() == null, "Esc keeps the old key");
+
+			connection.sendChat("~reset bind Step");
+			check(!step.keybind().isBound() && !step.keybind().hold(), "~reset bind clears a key and its mode");
+
+			var jitter = CoffeeClient.options().rotationJitter;
+			double jitterWas = jitter.get();
+			connection.sendChat("~option " + dev.coffeeclient.command.CommandText.key(jitter.name()) + " 1.5");
+			boolean optionSet = jitter.get() == 1.5;
+			jitter.set(jitterWas);
+			check(optionSet, "~option changes a client option");
+
+			String[] list = firstSetting(dev.coffeeclient.setting.BlockListSetting.class);
+			var blocks = (dev.coffeeclient.setting.BlockListSetting) dev.coffeeclient.command.Args.setting(CoffeeClient.modules().byName(list[0]).orElseThrow(), list[1]);
+			List<String> blocksWas = blocks.get();
+			blocks.setAll(List.of());
+			connection.sendChat("~set " + list[0] + " " + list[1] + " add bedrock");
+			boolean added = blocks.get().equals(List.of("minecraft:bedrock"));
+			connection.sendChat("~set " + list[0] + " " + list[1] + " remove minecraft:bedrock");
+			boolean removed = blocks.get().isEmpty();
+			blocks.setAll(blocksWas);
+			check(added && removed, "~set adds to and removes from a block list (" + list[0] + " " + list[1] + ": added " + added + ", removed " + removed + ")");
+
+			String[] colour = firstSetting(dev.coffeeclient.setting.ColorSetting.class);
+			var color = (dev.coffeeclient.setting.ColorSetting) dev.coffeeclient.command.Args.setting(CoffeeClient.modules().byName(colour[0]).orElseThrow(), colour[1]);
+			int colorWas = color.argb();
+			connection.sendChat("~set " + colour[0] + " " + colour[1] + " #123456");
+			boolean coloured = color.argb() == ((colorWas & 0xFF000000) | 0x123456);
+			color.set(colorWas);
+			check(coloured, "~set changes a colour and keeps its opacity (" + colour[0] + " " + colour[1] + ")");
+
+			List<String> sent = new java.util.ArrayList<>();
+			java.util.function.Consumer<Events.PacketSend> spy = e -> {
+				if (e.packet instanceof net.minecraft.network.protocol.game.ServerboundChatPacket chat) sent.add(chat.message());
+			};
+			bus.subscribe(Events.PacketSend.class, spy);
+			try {
+				connection.sendChat("~say sum {1 + 1}");
+				connection.sendChat("~say broken {");
+				check(sent.equals(List.of("sum 2")), "~say fills in Starscript and sends nothing when it is broken (sent " + sent + ")");
+			} finally {
+				bus.unsubscribe(Events.PacketSend.class, spy);
+			}
+
+			connection.sendChat("~profile save Command test");
+			boolean saved = CoffeeClient.profiles().byName("Command test") != null;
+			connection.sendChat("~profile delete Command test");
+			check(saved && CoffeeClient.profiles().byName("Command test") == null, "~profile saves and deletes a profile");
+
+			connection.sendChat("~open clickgui");
+		});
+		context.waitTicks(3);
+		context.runOnClient(mc -> {
+			check(mc.gui.screen() instanceof dev.coffeeclient.gui.screen.ClickGuiScreen, "~open opens a client screen");
+			mc.gui.setScreen(null);
+			mc.player.connection.sendChat("~open module Step");
+		});
+		context.waitTicks(3);
+		context.runOnClient(mc -> {
+			check(mc.gui.screen() instanceof dev.coffeeclient.gui.screen.ModuleScreen, "~open module opens a module's settings window");
+			mc.gui.setScreen(null);
+			dev.coffeeclient.gui.ClickGuiLayout.put(640, dev.coffeeclient.module.Category.COMBAT, new dev.coffeeclient.gui.ClickGuiLayout.Column(1, 2, true));
+			mc.player.connection.sendChat("~reset layout clickgui");
+			check(dev.coffeeclient.gui.ClickGuiLayout.get(640, dev.coffeeclient.module.Category.COMBAT) == null, "~reset layout clickgui forgets the column layout");
+		});
+	}
+
 	/** The vanilla chat box offers completions for client commands, and still asks the server for "/" commands. */
 	private static void chatBoxCompletesCommands(ClientGameTestContext context) {
 		List<String> commands = offeredInChat(context, "~tog");
@@ -1192,6 +1291,9 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		check(modules.contains("Sprint"), "the chat box completes a module name (offered " + modules + ")");
 		List<String> settings = offeredInChat(context, "~set Notifications chat");
 		check(settings.contains("chat-feedback"), "the chat box completes a setting name (offered " + settings + ")");
+		String[] list = context.computeOnClient(mc -> firstSetting(dev.coffeeclient.setting.BlockListSetting.class));
+		List<String> values = offeredInChat(context, "~set " + list[0] + " " + list[1] + " add deepslate_dia");
+		check(values.contains("minecraft:deepslate_diamond_ore"), "the chat box completes a list entry without its namespace (offered " + values + ")");
 		List<String> vanilla = offeredInChat(context, "/hel");
 		check(vanilla.contains("help") && !vanilla.contains("toggle"), "server commands still complete from the server (offered " + vanilla + ")");
 	}

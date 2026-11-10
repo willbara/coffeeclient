@@ -4,13 +4,15 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.coffeeclient.command.Args;
 import dev.coffeeclient.command.Command;
+import dev.coffeeclient.core.CoffeeClient;
+import dev.coffeeclient.gui.ClickGuiLayout;
 import dev.coffeeclient.module.Module;
 import dev.coffeeclient.setting.Setting;
 import net.minecraft.client.multiplayer.ClientSuggestionProvider;
 
 public final class ResetCommand extends Command {
 	public ResetCommand() {
-		super("reset", "Puts one setting of a module, or all of them, back to the default");
+		super("reset", "Resets a module's settings (one or all), its key, or the HUD or ClickGUI layout");
 	}
 
 	@Override
@@ -28,6 +30,25 @@ public final class ResetCommand extends Command {
 					Setting<?> setting = SetCommand.setting(context);
 					setting.reset();
 					reply(Args.module(context).name() + " " + setting.name() + " reset to " + setting.display());
+					return DONE;
+				})))
+			// Literal words are matched before a module name, and no module is called "bind" or "layout".
+			.then(literal("bind").then(argument("module", Args.module()).executes(context -> {
+				Module module = Args.module(context);
+				module.keybind().reset();
+				module.bindMode().reset();
+				reply(module.name() + " is no longer bound");
+				return DONE;
+			})))
+			.then(literal("layout")
+				.then(literal("hud").executes(context -> {
+					CoffeeClient.hud().resetLayout();
+					reply("HUD layout reset");
+					return DONE;
+				}))
+				.then(literal("clickgui").executes(context -> {
+					ClickGuiLayout.clearAll();
+					reply("ClickGUI layout reset");
 					return DONE;
 				})));
 	}

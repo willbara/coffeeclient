@@ -1,5 +1,6 @@
 package dev.coffeeclient.setting;
 
+import org.jspecify.annotations.Nullable;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
@@ -33,5 +34,16 @@ public class StringSetting extends Setting<String> {
 		} catch (RuntimeException e) {
 			set(defaultValue());
 		}
+	}
+
+	@Override
+	public boolean typable() {
+		return true;
+	}
+
+	@Override
+	public @Nullable String parse(String text) {
+		set(text.trim());
+		return null;
 	}
 }

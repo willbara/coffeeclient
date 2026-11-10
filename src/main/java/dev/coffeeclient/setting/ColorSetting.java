@@ -1,5 +1,7 @@
 package dev.coffeeclient.setting;
 
+import java.util.List;
+import org.jspecify.annotations.Nullable;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
@@ -68,5 +70,26 @@ public class ColorSetting extends Setting<Integer> {
 	@Override
 	public String display() {
 		return String.format("#%06X", value & 0xFFFFFF);
+	}
+
+	@Override
+	public boolean typable() {
+		return true;
+	}
+
+	/** {@code #RRGGBB} keeps the current opacity; {@code #AARRGGBB} sets it too. The # is optional. */
+	@Override
+	public @Nullable String parse(String text) {
+		String hex = text.trim();
+		if (hex.startsWith("#")) hex = hex.substring(1);
+		if (!hex.matches("[0-9a-fA-F]{6}|[0-9a-fA-F]{8}")) return "Use a colour like #FF8800, or #80FF8800 with opacity first";
+		int parsed = (int) Long.parseLong(hex, 16);
+		set(hex.length() == 6 ? (value & 0xFF000000) | parsed : parsed);
+		return null;
+	}
+
+	@Override
+	public List<String> suggestions(String earlier) {
+		return earlier.isEmpty() ? List.of(String.format("#%08X", value)) : List.of();
 	}
 }

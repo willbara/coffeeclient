@@ -12,7 +12,7 @@ import java.util.List;
 
 public final class ProfileCommand extends Command {
 	public ProfileCommand() {
-		super("profile", "Loads, saves or lists profiles");
+		super("profile", "Loads, saves, deletes or lists profiles");
 	}
 
 	@Override
@@ -30,6 +30,15 @@ public final class ProfileCommand extends Command {
 				.executes(context -> {
 					Profile profile = profiles().capture(StringArgumentType.getString(context, "name"));
 					reply("Saved the current settings as profile " + profile.name());
+					return DONE;
+				})))
+			.then(literal("delete").then(argument("name", StringArgumentType.greedyString()).suggests(suggest(ProfileCommand::names))
+				.executes(context -> {
+					String name = StringArgumentType.getString(context, "name").trim();
+					Profile profile = profiles().byName(name);
+					if (profile == null) throw fail("No profile named " + name);
+					profiles().remove(profile);
+					reply("Deleted profile " + profile.name());
 					return DONE;
 				})))
 			.then(literal("list").executes(context -> {

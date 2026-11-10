@@ -1,5 +1,6 @@
 package dev.coffeeclient.setting;
 
+import org.jspecify.annotations.Nullable;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
@@ -85,5 +86,23 @@ public class NumberSetting extends Setting<Double> {
 	@Override
 	public String display() {
 		return formatter.apply(value);
+	}
+
+	@Override
+	public boolean typable() {
+		return true;
+	}
+
+	/** Out-of-range numbers are clamped like any other value. */
+	@Override
+	public @Nullable String parse(String text) {
+		try {
+			double number = Double.parseDouble(text.trim());
+			if (!Double.isFinite(number)) return "That is not a number";
+			set(number);
+			return null;
+		} catch (NumberFormatException e) {
+			return "That is not a number";
+		}
 	}
 }

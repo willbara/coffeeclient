@@ -76,6 +76,7 @@ public final class CoffeeClient implements ClientModInitializer {
 		dev.coffeeclient.util.MotionTracker.init(events);
 		dev.coffeeclient.util.HurtTracker.init(events);
 		dev.coffeeclient.util.CrystalTracker.init(events);
+		dev.coffeeclient.command.Commands.init(events);
 		config.load();
 		friends.load();
 		friends.init(events);

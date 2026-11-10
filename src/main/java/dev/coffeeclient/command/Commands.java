@@ -10,6 +10,8 @@ import dev.coffeeclient.command.commands.FriendCommand;
 import dev.coffeeclient.command.commands.HelpCommand;
 import dev.coffeeclient.command.commands.MacroCommand;
 import dev.coffeeclient.command.commands.ModulesCommand;
+import dev.coffeeclient.command.commands.OpenCommand;
+import dev.coffeeclient.command.commands.OptionCommand;
 import dev.coffeeclient.command.commands.PanicCommand;
 import dev.coffeeclient.command.commands.ProfileCommand;
 import dev.coffeeclient.command.commands.ResetCommand;
@@ -18,15 +20,21 @@ import dev.coffeeclient.command.commands.SetCommand;
 import dev.coffeeclient.command.commands.ToggleCommand;
 import dev.coffeeclient.config.ClientOptions;
 import dev.coffeeclient.core.CoffeeClient;
+import dev.coffeeclient.core.EventBus;
+import dev.coffeeclient.core.Events;
 import dev.coffeeclient.util.ChatOut;
 import dev.coffeeclient.util.ErrorGuard;
 import dev.coffeeclient.util.History;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientSuggestionProvider;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -38,12 +46,15 @@ public final class Commands {
 	private static final int ERROR = 0xFF5555;
 
 	private static final List<Command> COMMANDS = List.of(
-		new HelpCommand(), new ToggleCommand(), new BindCommand(), new BindsCommand(), new SetCommand(), new ResetCommand(),
-		new ModulesCommand(), new FriendCommand(), new ProfileCommand(), new MacroCommand(), new CodeCommand(),
-		new PanicCommand(), new SayCommand());
+		new HelpCommand(), new ToggleCommand(), new BindCommand(), new BindsCommand(), new SetCommand(), new OptionCommand(),
+		new ResetCommand(), new ModulesCommand(), new OpenCommand(), new FriendCommand(), new ProfileCommand(), new MacroCommand(),
+		new CodeCommand(), new PanicCommand(), new SayCommand());
 	private static final CommandDispatcher<ClientSuggestionProvider> DISPATCHER = new CommandDispatcher<>();
 	/** Set while {@link #sendChat} sends a line that must go out as chat even though it starts with the prefix. */
 	private static boolean passThrough;
+
+	/** Work a command put off until the chat box that ran it has closed (opening a screen). */
+	private static final List<Runnable> LATER = new ArrayList<>();
 
 	static {
 		for (Command command : COMMANDS) {
@@ -59,6 +70,21 @@ public final class Commands {
 		LiteralArgumentBuilder<ClientSuggestionProvider> root = LiteralArgumentBuilder.literal(word);
 		command.build(root);
 		DISPATCHER.register(root);
+	}
+
+	/** Runs the work queued with {@link #later} at the end of each client tick. */
+	public static void init(EventBus bus) {
+		bus.subscribe(Events.Tick.class, tick -> {
+			if (LATER.isEmpty()) return;
+			List<Runnable> due = List.copyOf(LATER);
+			LATER.clear();
+			for (Runnable action : due) ErrorGuard.run("command:later", action);
+		});
+	}
+
+	/** Runs {@code action} on the next tick: after the chat box that sent the command has closed itself. */
+	public static void later(Runnable action) {
+		LATER.add(action);
 	}
 
 	public static List<Command> all() {
@@ -151,5 +177,29 @@ public final class Commands {
 
 	public static void error(String text) {
 		reply(Component.literal(text).withColor(ERROR));
+	}
+
+	/**
+	 * A word in a reply that explains itself on hover and, when clicked, puts {@code command} in the chat
+	 * box ready to finish or send.
+	 *
+	 * @param title the first tooltip line; {@code details} follow it in grey
+	 */
+	public static MutableComponent link(String text, int color, String title, String command, String... details) {
+		MutableComponent tip = Component.literal(title).withColor(0xFFFFFF);
+		for (String detail : details) if (detail != null && !detail.isEmpty()) tip.append(Component.literal("\n" + detail).withColor(0xAAAAAA));
+		tip.append(Component.literal("\nClick to type " + command.trim()).withColor(0x777777));
+		return Component.literal(text).withStyle(style -> style.withColor(color)
+			.withHoverEvent(new HoverEvent.ShowText(tip))
+			.withClickEvent(new ClickEvent.SuggestCommand(command)));
+	}
+
+	/** {@code parts} joined with grey commas. */
+	public static MutableComponent join(MutableComponent line, List<? extends Component> parts) {
+		for (int i = 0; i < parts.size(); i++) {
+			if (i > 0) line.append(Component.literal(", ").withColor(0xAAAAAA));
+			line.append(parts.get(i));
+		}
+		return line;
 	}
 }

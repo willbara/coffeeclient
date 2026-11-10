@@ -189,4 +189,70 @@ public class IdListSetting extends Setting<List<String>> {
 		if (single) return value.isEmpty() ? "-" : label(value.getFirst());
 		return value.size() + " selected";
 	}
+
+	// ---- typed text (chat commands) ----
+
+	@Override
+	public boolean typable() {
+		return true;
+	}
+
+	/**
+	 * A single-choice list takes the id itself; a multi-choice one takes {@code add <id>},
+	 * {@code remove <id>} or {@code clear}. The {@code minecraft:} namespace may be left out.
+	 */
+	@Override
+	public @org.jspecify.annotations.Nullable String parse(String text) {
+		String[] words = text.trim().split("\\s+", 2);
+		if (single) {
+			String id = find(options(), text.trim());
+			if (id == null) return "No such choice: " + text.trim();
+			set(List.of(id));
+			return null;
+		}
+		String action = words[0].toLowerCase(java.util.Locale.ROOT);
+		if (action.equals("clear") && words.length == 1) {
+			set(List.of());
+			return null;
+		}
+		if (words.length < 2 || !action.equals("add") && !action.equals("remove")) return "Use add <id>, remove <id> or clear";
+		String typed = words[1].trim();
+		if (action.equals("add")) {
+			String id = find(options(), typed);
+			if (id == null) return "No such entry: " + typed;
+			if (value.contains(id)) return id + " is already listed";
+			List<String> next = new ArrayList<>(value);
+			next.add(id);
+			set(next);
+		} else {
+			String id = find(value, typed);
+			if (id == null) return typed + " is not listed";
+			List<String> next = new ArrayList<>(value);
+			next.remove(id);
+			set(next);
+		}
+		return null;
+	}
+
+	@Override
+	public List<String> suggestions(String earlier) {
+		if (single) return earlier.isEmpty() ? options() : List.of();
+		if (earlier.isEmpty()) return List.of("add", "remove", "clear");
+		if (earlier.equalsIgnoreCase("add")) {
+			Set<String> listed = lookup().ids;
+			return options().stream().filter(id -> !listed.contains(id)).toList();
+		}
+		return earlier.equalsIgnoreCase("remove") ? value : List.of();
+	}
+
+	/** The id in {@code ids} that {@code typed} names: exactly, or with the namespace left out. */
+	private static String find(List<String> ids, String typed) {
+		String wanted = typed.toLowerCase(java.util.Locale.ROOT);
+		for (String id : ids) if (id.equalsIgnoreCase(wanted)) return id;
+		for (String id : ids) {
+			int colon = id.indexOf(':');
+			if (colon >= 0 && id.substring(colon + 1).equalsIgnoreCase(wanted)) return id;
+		}
+		return null;
+	}
 }

@@ -180,6 +180,21 @@ public final class StarscriptUtils {
 		}
 	}
 
+	/**
+	 * {@link #format} for text that other people will see: null when the template does not parse or fails
+	 * while running, so an error message is never sent in its place.
+	 */
+	public static String formatStrict(String source) {
+		Script script = compile(source);
+		if (script == null) return null;
+		try {
+			return ss.run(script).toString();
+		} catch (StarscriptError error) {
+			CoffeeClient.LOG.warn("Starscript error in '{}': {}", source, error.getMessage());
+			return null;
+		}
+	}
+
 	// ---- Functions ----
 
 	private static Value ping() {

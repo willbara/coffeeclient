@@ -103,20 +103,35 @@ The prefix and an on/off switch are in **Settings → Mod options**.
 |---|---|
 | `~help [command]` | lists the commands, or shows how to use one |
 | `~toggle <module> [on\|off]` (`~t`) | switches a module |
-| `~bind <module> [key\|none] [toggle\|hold]`, `~binds` | sets, shows or lists module keys |
+| `~bind <module> [toggle\|hold]` | binds the module to the next key or mouse button you press (Esc cancels) |
+| `~bind <module> <key\|none> [toggle\|hold]`, `~binds` | binds to a named key, clears the key, or lists module keys |
 | `~set <module> [setting] [value]` | lists a module's settings, shows one, or changes it |
+| `~option [name] [value]` | the same for the client-wide Mod options |
 | `~reset <module> [setting]` | puts one setting or all of them back to the default |
+| `~reset bind <module>`, `~reset layout hud\|clickgui` | clears a module's key, or resets a layout |
 | `~modules [category]` | lists what is on, or every module of a category |
+| `~open <screen>`, `~open module <module>` | opens a client screen, or a module's settings window |
 | `~friend add\|remove <name>`, `~friend list` (`~f`) | edits the friend list |
-| `~profile load\|save <name>`, `~profile list` | loads or saves a profile |
+| `~profile load\|save\|delete <name>`, `~profile list` | loads, saves or deletes a profile |
 | `~macro run\|stop <name>`, `~macro stopall\|list` | controls macros |
 | `~code copy\|paste\|undo <module>` | shares a module's settings through the clipboard |
 | `~panic` | switches every module off; again to restore them |
-| `~say <text>` | sends the text as normal chat, even if it starts with `~` |
+| `~say <text>` | sends the text as normal chat, even if it starts with `~`; Starscript is filled in |
 
-Names are typed in lower case with dashes for spaces (`replace-durability`). Number, on/off, choice
-and text settings can be set from a command; lists and colours are edited in the GUI. A macro's
-*Say / command* step runs these commands too.
+Names are typed in lower case with dashes for spaces (`replace-durability`). Values by kind of setting:
+
+| Setting | Value |
+|---|---|
+| on/off | `true`, `false` or `toggle` |
+| number | the number (clamped to the setting's range) |
+| choice | the choice's name |
+| text | the text |
+| colour | `#RRGGBB` (keeps the opacity) or `#AARRGGBB` |
+| list | `add <entry>`, `remove <entry>` or `clear`; `minecraft:` may be left out |
+
+Names in the replies of `~help`, `~modules`, `~binds`, `~set <module>` and `~option` show a description
+when hovered and start a command in the chat box when clicked. A macro's *Say / command* step runs
+these commands too.
 
 ## Configuration
 
