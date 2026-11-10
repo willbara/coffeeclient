@@ -85,18 +85,45 @@ Global keys appear under *Coffee Client* in vanilla Controls and can be rebound 
 
 Module keys are unbound by default and are set in **Settings → Module keybinds** or from a module's
 ClickGUI keybind row. Any binding can use a keyboard key or a mouse button, and **Esc** closes any
-client screen.
+client screen. A module's **Bind mode** is *Toggle* (each press switches it) or *Hold* (on only while
+the key is down).
 
 - **ClickGUI:** left-click toggles a module, right-click (or `+`) expands settings, drag headers to move
   columns, type to search.
 - **HUD editor:** drag elements (they snap to edges and a 4 px grid), right-click to hide one, `R` to
   reset the layout.
 
+## Commands
+
+A chat line that starts with `~` is a client command. It runs locally and is never sent to the server,
+even when it is mistyped. The chat box completes commands, module names and setting names with Tab.
+The prefix and an on/off switch are in **Settings → Mod options**.
+
+| Command | Does |
+|---|---|
+| `~help [command]` | lists the commands, or shows how to use one |
+| `~toggle <module> [on\|off]` (`~t`) | switches a module |
+| `~bind <module> [key\|none] [toggle\|hold]`, `~binds` | sets, shows or lists module keys |
+| `~set <module> [setting] [value]` | lists a module's settings, shows one, or changes it |
+| `~reset <module> [setting]` | puts one setting or all of them back to the default |
+| `~modules [category]` | lists what is on, or every module of a category |
+| `~friend add\|remove <name>`, `~friend list` (`~f`) | edits the friend list |
+| `~profile load\|save <name>`, `~profile list` | loads or saves a profile |
+| `~macro run\|stop <name>`, `~macro stopall\|list` | controls macros |
+| `~code copy\|paste\|undo <module>` | shares a module's settings through the clipboard |
+| `~panic` | switches every module off; again to restore them |
+| `~say <text>` | sends the text as normal chat, even if it starts with `~` |
+
+Names are typed in lower case with dashes for spaces (`replace-durability`). Number, on/off, choice
+and text settings can be set from a command; lists and colours are edited in the GUI. A macro's
+*Say / command* step runs these commands too.
+
 ## Configuration
 
 | File | Contents |
 |---|---|
-| `config/coffeeclient/config.json` | theme, mod options, modules, HUD layout |
+| `config/coffeeclient/config.json` | theme, mod options, modules, HUD layout, ClickGUI layout |
+| `config/coffeeclient/backups/` | the 5 newest copies of `config.json` (taken at launch and before a profile load, reset or restore); restore one in **Settings → Config backups** |
 | `config/coffeeclient/friends.json` | friend list |
 | `config/coffeeclient/macros.json` | macros |
 | `config/coffeeclient/profiles.json` | saved profiles |
@@ -104,6 +131,9 @@ client screen.
 
 Saves are debounced, written through a temp file with an atomic rename, and a corrupt file is moved
 aside as `*.corrupt-<timestamp>` and replaced with defaults.
+
+Loading a profile replaces the whole configuration: anything the profile does not mention goes back
+to its default.
 
 ## Adding a module
 
@@ -130,6 +160,7 @@ automatically. Override `onEnable` / `onDisable` as needed, or subscribe to even
 ```
 core/     entrypoint, event bus, keybinds
 module/   module base, manager, modules/<category>
+command/  chat commands (add one to Commands)
 setting/  typed settings
 gui/      screens, widgets, theme, animations
 hud/      HUD manager and elements

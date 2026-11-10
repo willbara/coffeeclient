@@ -16,7 +16,7 @@ public final class MacroStep {
 	private static final Param ARG = Param.text("arg", "Value", "");
 
 	public enum Type implements Labeled {
-		CHAT("Say / command", "Send a chat message, or a command when it starts with /. Starscript works.",
+		CHAT("Say / command", "Send a chat message, a server command when it starts with /, or a Coffee command when it starts with the command prefix (~). Starscript works.",
 			Param.text("text", "Message", "")),
 		LOCAL("Local message", "Print a line in your own chat only; nothing is sent. Starscript works.",
 			Param.text("text", "Message", "")),
