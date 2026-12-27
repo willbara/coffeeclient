@@ -22,7 +22,7 @@ public final class ProfileCommand extends Command {
 					String name = StringArgumentType.getString(context, "name").trim();
 					Profile profile = profiles().byName(name);
 					if (profile == null) throw fail("No profile named " + name);
-					profiles().apply(profile);
+					if (!profiles().apply(profile)) throw fail("Invalid config version in " + profile.name());
 					reply("Loaded profile " + profile.name());
 					return DONE;
 				})))

@@ -21,8 +21,29 @@ class ProfileManagerTest {
 		assertEquals("line one\nline two", first.byName("Work").notes());
 
 		first.setNotes(first.byName("Work"), "changed");
+		first.flushPending();
+		dev.coffeeclient.util.Async.flush(5000);
 		ProfileManager second = new ProfileManager(file);
 		second.load();
 		assertEquals("changed", second.byName("Work").notes());
+	}
+	@Test
+	void rapidChangesAndRenameSurviveShutdown() throws Exception {
+		Path file = dir.resolve("profiles.json");
+		Files.writeString(file, """
+			{"active":"Two","profiles":[{"name":"One","config":{}},{"name":"Two","config":{}}]}
+			""");
+		ProfileManager first = new ProfileManager(file);
+		first.load();
+		Profile two = first.byName("Two");
+		for (int i = 0; i < 100; i++) first.setServers(two, "server" + i);
+		first.rename(two, "Renamed");
+		assertEquals("Renamed", first.active());
+		first.flushPending();
+		dev.coffeeclient.util.Async.flush(5000);
+		ProfileManager second = new ProfileManager(file);
+		second.load();
+		assertEquals("Renamed", second.active());
+		assertEquals("server99", second.byName("Renamed").servers());
 	}
 }

@@ -2,6 +2,8 @@ package dev.coffeeclient.util;
 
 import dev.coffeeclient.core.EventBus;
 import dev.coffeeclient.core.Events;
+import dev.coffeeclient.module.ModuleManager;
+import dev.coffeeclient.module.modules.combat.CrystalAura;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
@@ -224,7 +226,7 @@ public final class HurtTracker {
 		Expected cause = expected.remove(packet.entityId());
 		boolean fresh = cause != null && now - cause.time <= Latency.timeout();
 		float amount = fresh ? cause.amount : Float.NaN;
-		amount = max(amount, crystalSource(packet));
+		if (ModuleManager.on(CrystalAura.class)) amount = max(amount, crystalSource(packet));
 		if (Float.isNaN(amount)) amount = fixedAmount(packet);
 
 		Hurt hurt = new Hurt(time - Latency.rtt() / 2, time, packet.sourceType().is(DamageTypeTags.IS_EXPLOSION), amount);
@@ -249,7 +251,7 @@ public final class HurtTracker {
 	private static void onExplosion(ClientboundExplodePacket packet) {
 		Minecraft mc = Minecraft.getInstance();
 		long now = receivedAt(packet, now());
-		if (mc.level == null || isWind(packet)) return;
+		if (mc.level == null || isWind(packet) || !ModuleManager.on(CrystalAura.class)) return;
 		long happened = now - Latency.rtt() / 2;
 		for (Int2ObjectMap.Entry<Hurt> entry : hurts.int2ObjectEntrySet()) {
 			Hurt hurt = entry.getValue();

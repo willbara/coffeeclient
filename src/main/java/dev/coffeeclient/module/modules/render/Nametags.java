@@ -94,7 +94,6 @@ public final class Nametags extends Module {
     private final Vector4f vec = new Vector4f();
     private Vec3 cameraPos = Vec3.ZERO;
     private int screenWidth, screenHeight;
-    private float partialTick;
 
     public Nametags() {
         super("Nametags", Category.RENDER, "Custom labels for players, entities, and dropped items.");
@@ -124,7 +123,7 @@ public final class Nametags extends Module {
         bus.subscribe(Events.HudRender.class, this::onHudRender);
     }
 
-    private record Target(Entity entity, double dist2) {
+    private record Target(Entity entity, double dist2, float[] point) {
     }
 
     private void onHudRender(Events.HudRender event) {
@@ -132,7 +131,7 @@ public final class Nametags extends Module {
         Minecraft mc = mc();
         if (mc.level == null || mc.player == null) return;
 
-        partialTick = event.delta().getGameTimeDeltaPartialTick(false);
+        float partialTick = event.delta().getGameTimeDeltaPartialTick(false);
         GuiGraphicsExtractor graphics = event.graphics();
 
         screenWidth = graphics.guiWidth();
@@ -148,14 +147,17 @@ public final class Nametags extends Module {
         List<Target> targets = new ArrayList<>();
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (!isTarget(mc, entity)) continue;
-            double dist2 = cameraPos.distanceToSqr(entity.getPosition(partialTick));
+            Vec3 position = entity.getPosition(partialTick);
+            double dist2 = cameraPos.distanceToSqr(position);
             if (cull && dist2 > maxDist2) continue;
-            targets.add(new Target(entity, dist2));
+            double offset = entity instanceof ItemEntity || entity instanceof ItemFrame ? 0.3 : entity.getEyeHeight() + 0.35;
+            float[] point = project(position.x, position.y + offset, position.z);
+            if (onScreen(point, 30)) targets.add(new Target(entity, dist2, point));
         }
         // Nearest first so culling keeps the closest labels; drawn far to near so near ones end up on top.
         targets.sort(Comparator.comparingDouble(Target::dist2));
         int count = cull ? Math.min(targets.size(), cullingCount.intValue()) : targets.size();
-        for (int i = count - 1; i >= 0; i--) drawEntity(graphics, mc, targets.get(i).entity(), partialTick);
+        for (int i = count - 1; i >= 0; i--) drawEntity(graphics, mc, targets.get(i));
     }
 
     /** Whether this module owns labels for the entity's type. */
@@ -181,12 +183,9 @@ public final class Nametags extends Module {
         return true;
     }
 
-    private void drawEntity(GuiGraphicsExtractor graphics, Minecraft mc, Entity entity, float partialTick) {
-        Vec3 position = entity.getPosition(partialTick);
-        double yOffset = entity instanceof ItemEntity || entity instanceof ItemFrame ? 0.3 : entity.getEyeHeight() + 0.35;
-        float[] point = project(position.x, position.y + yOffset, position.z);
-        if (point == null || !onScreen(point, 30)) return;
-
+    private void drawEntity(GuiGraphicsExtractor graphics, Minecraft mc, Target target) {
+        Entity entity = target.entity();
+        float[] point = target.point();
         List<Nametag.Line> lines = new ArrayList<>();
         String name = entity.getDisplayName().getString();
         int nameColorArgb = Colors.withAlpha(nameColor.argb(), 255);
@@ -213,7 +212,7 @@ public final class Nametags extends Module {
                     if (info != null) segments.add(new Nametag.Segment(" [" + info.getLatency() + "ms]", pingColor.argb()));
                 }
                 if (displayDistance.get() && (player != mc.player || ModuleManager.on(Freecam.class))) {
-                    double distance = Math.round(cameraPos.distanceTo(position) * 10) / 10.0;
+                    double distance = Math.round(Math.sqrt(target.dist2()) * 10) / 10.0;
                     int distColor = distanceColorMode.get() == DistanceColorMode.FLAT ? distanceColor.argb() : Colors.lerp(0xFF19FC19, 0xFFFF1919, (float) Math.min(1, distance / 100.0));
                     segments.add(new Nametag.Segment(String.format(Locale.ROOT, " %.1fm", distance), distColor));
                 }
@@ -231,7 +230,7 @@ public final class Nametags extends Module {
                     if (info != null) segments.add(new Nametag.Segment(" [" + info.getLatency() + "ms]", pingColor.argb()));
                 }
                 if (displayDistance.get() && (player != mc.player || ModuleManager.on(Freecam.class))) {
-                    double distance = Math.round(cameraPos.distanceTo(position) * 10) / 10.0;
+                    double distance = Math.round(Math.sqrt(target.dist2()) * 10) / 10.0;
                     int distColor = distanceColorMode.get() == DistanceColorMode.FLAT ? distanceColor.argb() : Colors.lerp(0xFF19FC19, 0xFFFF1919, (float) Math.min(1, distance / 100.0));
                     segments.add(new Nametag.Segment(String.format(Locale.ROOT, " %.1fm", distance), distColor));
                 }

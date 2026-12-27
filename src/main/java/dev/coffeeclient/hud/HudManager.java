@@ -109,6 +109,7 @@ public final class HudManager {
 	 * columns to the left when the screen runs out. Only visible panels take space, so it reflows live.
 	 */
 	public void layoutAuto(int w, int h, boolean preview) {
+		for (HudElement element : elements) element.beginFrame();
 		float scale = CoffeeClient.options().interfaceScale.floatValue();
 		int margin = Math.round(HudElement.MARGIN * scale);
 		int gap = Math.max(1, Math.round(HudElement.GRID * scale));
@@ -235,6 +236,7 @@ public final class HudManager {
 	}
 
 	public void fromJson(JsonObject json) {
+		elements.forEach(HudElement::resetPosition);
 		JsonElement positions = json.get("positions");
 		if (positions == null || !positions.isJsonObject()) return;
 		for (HudElement e : elements) {

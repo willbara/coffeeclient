@@ -19,6 +19,21 @@ public final class AutoReconnect extends Module {
 	public final NumberSetting reportWindow = setting(new NumberSetting("Report window", "Seconds kept for the kick report", 5, 1, 30, 1).visibleWhen(kickReport::get));
 
 	public static ServerData lastServer;
+	private static boolean paused;
+
+	/** Stay on the disconnect screen after a deliberate exit. Manual reconnect remains available. */
+	public static void pauseUntilJoin() {
+		paused = true;
+	}
+
+	public boolean countingDown() {
+		return isEnabled() && !paused;
+	}
+
+	@Override
+	protected void onEnable() {
+		paused = false;
+	}
 
 	public AutoReconnect() {
 		super("AutoReconnect", Category.MISC, "Automatically reconnects when disconnected from a server.");
@@ -36,6 +51,7 @@ public final class AutoReconnect extends Module {
 	}
 
 	public static void onJoin() {
+		paused = false;
 		lastServer = Minecraft.getInstance().getCurrentServer();
 	}
 }

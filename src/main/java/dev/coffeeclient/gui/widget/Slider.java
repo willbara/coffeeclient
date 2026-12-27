@@ -21,7 +21,6 @@ public class Slider extends Widget {
 	private final NumberSetting setting;
 	private Supplier<Integer> trackColor;
 	private Supplier<Integer> swatch;
-	private boolean showReadout = true;
 	private boolean dragging;
 	private final Anim shown = new Anim(20f);
 	private final Anim bubble = new Anim(18f);
@@ -41,18 +40,12 @@ public class Slider extends Widget {
 		return this;
 	}
 
-	public Slider compact() {
-		this.showReadout = false;
-		return this;
-	}
-
 	private int trackX() {
 		return x + 2;
 	}
 
 	private int trackW() {
-		int w = width - 4;
-		if (showReadout) w -= READOUT_W + 4;
+		int w = width - READOUT_W - 8;
 		if (swatch != null) w -= SWATCH_W + 3;
 		return Math.max(10, w);
 	}
@@ -94,10 +87,8 @@ public class Slider extends Widget {
 			Draw.popAlpha();
 		}
 		int rx = tx + tw + 5;
-		if (showReadout) {
-			Draw.textRight(ui.g, setting.display(), rx + READOUT_W, y + (height - 8) / 2, t.text);
-			rx += READOUT_W + 3;
-		}
+		Draw.textRight(ui.g, setting.display(), rx + READOUT_W, y + (height - 8) / 2, t.text);
+		rx += READOUT_W + 3;
 		if (swatch != null) Draw.box(ui.g, rx, cy - 5, SWATCH_W - 1, 10, swatch.get(), t.border);
 		if (isHovered(ui) || dragging) ui.tooltip(setting.name() + ": " + setting.display());
 	}

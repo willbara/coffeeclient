@@ -429,10 +429,6 @@ public final class Theme {
 		reactive = Math.max(reactive, Math.min(1f, level));
 	}
 
-	public float reactiveLevel() {
-		return reactive;
-	}
-
 	/**
 	 * The accent at a position along a surface ({@code pos} 0..1, values outside wrap or keep flowing).
 	 * Neighbouring surfaces pass neighbouring positions so moving accents flow across them as one.

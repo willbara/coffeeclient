@@ -150,6 +150,19 @@ aside as `*.corrupt-<timestamp>` and replaced with defaults.
 Loading a profile replaces the whole configuration: anything the profile does not mention goes back
 to its default.
 
+### Upgrading to 1.15.0
+
+Older versions saved five pairs of settings under shared names. Coffee keeps the values still
+present in the file. Check **ElytraFly** Bounce yaw and pitch, **Jesus** water dip options and
+**StashFinder** man-made max Y after upgrading. If an older save overwrote one of those values,
+it starts at its default. The HUD angle toggles, lava dip options and mining-trail max Y now
+save independently.
+
+**NewChunks** and **StashFinder** now keep separate histories for each singleplayer save folder.
+Old shared histories stay in `config/coffeeclient/chunkdata/singleplayer/` and
+`config/coffeeclient/stashes/singleplayer.json`. New histories start empty because the old
+records do not identify their world. Renaming a save folder also starts a separate history.
+
 ## Adding a module
 
 Create a class under `module/modules/<category>/` and add it to `ModuleManager.createModules()`:

@@ -13,6 +13,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,6 +37,7 @@ public final class ConfigManager {
 	private final Path directory = FabricLoader.getInstance().getConfigDir().resolve(CoffeeClient.MOD_ID);
 	private final Path file = directory.resolve("config.json");
 	private ScheduledFuture<?> pendingSave;
+	private boolean writable = true;
 
 	public ConfigManager() {
 		instance = this;
@@ -51,6 +53,7 @@ public final class ConfigManager {
 	}
 
 	private synchronized void scheduleSave() {
+		if (!writable) return;
 		if (pendingSave != null) pendingSave.cancel(false);
 		pendingSave = Async.ioLater(() -> Minecraft.getInstance().execute(this::saveAsync), DEBOUNCE_MS);
 	}
@@ -63,6 +66,7 @@ public final class ConfigManager {
 
 	/** Synchronous save for shutdown. */
 	public void saveNow() {
+		if (!ready || !writable) return;
 		synchronized (this) {
 			if (pendingSave != null) pendingSave.cancel(false);
 		}
@@ -81,6 +85,18 @@ public final class ConfigManager {
 
 	public void load() {
 		JsonObject root = JsonFiles.read(file);
+		if (root != null && version(root) < 1) {
+			Path invalid = file.resolveSibling(file.getFileName() + ".corrupt-" + System.currentTimeMillis());
+			try {
+				Files.move(file, invalid);
+				CoffeeClient.LOG.warn("Invalid config version. Saved the original at {}", invalid);
+			} catch (IOException ex) {
+				writable = false;
+				CoffeeClient.LOG.error("Unable to preserve invalid config. Saving disabled.", ex);
+				return;
+			}
+			root = null;
+		}
 		if (root == null) {
 			CoffeeClient.LOG.info("No config at {}, using defaults", file);
 		} else {
@@ -93,9 +109,15 @@ public final class ConfigManager {
 		if (root != null && version(root) < VERSION) markDirty();
 	}
 
-	private static int version(JsonObject root) {
+	static int version(JsonObject root) {
 		JsonElement v = root.get("version");
-		return v != null && v.isJsonPrimitive() ? v.getAsInt() : 1;
+		if (v == null) return 1;
+		if (!v.isJsonPrimitive()) return -1;
+		try {
+			return Integer.parseInt(v.getAsString());
+		} catch (NumberFormatException bad) {
+			return -1;
+		}
 	}
 
 	/** Snapshot the current configuration (theme, options, modules, HUD) for a profile. */
@@ -110,8 +132,10 @@ public final class ConfigManager {
 	 * favourite or hidden flag it never had) goes back to its default, so the result does not depend on
 	 * what was loaded before.
 	 */
-	public void applySnapshot(JsonObject root) {
+	public boolean applySnapshot(JsonObject root) {
+		if (version(root) < 1) return false;
 		replaceWith(root, ConfigBackups.Reason.PROFILE);
+		return true;
 	}
 
 	/** The backups of the config file, newest first. */
@@ -126,7 +150,7 @@ public final class ConfigManager {
 	 */
 	public boolean restoreBackup(ConfigBackups.Backup backup) {
 		JsonObject root = JsonFiles.read(backup.file());
-		if (root == null) return false;
+		if (root == null || version(root) < 1) return false;
 		replaceWith(root, ConfigBackups.Reason.RESTORE);
 		CoffeeClient.LOG.info("Restored the configuration from {}", backup.file().getFileName());
 		return true;
@@ -230,7 +254,6 @@ public final class ConfigManager {
 						continue;
 					}
 					Boolean enabled = mj.has("enabled") ? mj.get("enabled").getAsBoolean() : null;
-					if (enabled != null && !live) m.restoreEnabled(enabled);
 					// "favorite" and "hidden" are only written when set, so a missing key means "not set".
 					if (mj.has("favorite")) m.restoreFavorite(mj.get("favorite").getAsBoolean());
 					else if (reset) m.restoreFavorite(false);
@@ -241,6 +264,9 @@ public final class ConfigManager {
 					else if (reset) m.bindMode().reset();
 					if (mj.has("hidden")) m.shownInList().set(!mj.get("hidden").getAsBoolean());
 					else if (reset) m.shownInList().reset();
+					if (m.keybind().isBound() && m.keybind().hold()) enabled = false;
+					if (enabled != null && !live) m.restoreEnabled(enabled);
+					migrateModuleSettings(m.name(), object(mj, "settings"));
 					readSettings(mj, "settings", m.ownSettings(), reset);
 					// onEnable sees the profile's settings, and a module the blocklist forbids here stays off.
 					if (enabled != null && live) m.setEnabledSilently(enabled);
@@ -251,9 +277,22 @@ public final class ConfigManager {
 		}
 		JsonObject hud = object(root, "hud");
 		if (hud != null) CoffeeClient.hud().fromJson(hud);
-		// Like the HUD layout, a snapshot without one keeps the columns where they are.
+		else if (reset) CoffeeClient.hud().resetLayout();
 		JsonObject clickGui = object(root, "clickgui");
 		if (clickGui != null) ClickGuiLayout.fromJson(clickGui);
+		else if (reset) ClickGuiLayout.clearAll();
+	}
+
+	/** Before 1.15 the HUD booleans overwrote Bounce angles. Old clipboard codes may contain either type. */
+	static void migrateModuleSettings(String module, JsonObject settings) {
+		if (settings == null || !"ElytraFly".equals(module)) return;
+		for (String angle : List.of("Yaw", "Pitch")) {
+			JsonElement old = settings.get(angle);
+			if (old == null || !old.isJsonPrimitive() || !old.getAsJsonPrimitive().isBoolean()) continue;
+			String key = "HUD " + angle.toLowerCase(java.util.Locale.ROOT);
+			if (!settings.has(key)) settings.add(key, old);
+			settings.remove(angle);
+		}
 	}
 
 	/** A module the snapshot does not know: defaults, and off. */
@@ -296,7 +335,7 @@ public final class ConfigManager {
 		JsonObject modules = new JsonObject();
 		for (Module m : CoffeeClient.modules().all()) {
 			JsonObject mj = new JsonObject();
-			if (m.isToggleable()) mj.addProperty("enabled", m.isEnabled());
+			if (m.isToggleable()) mj.addProperty("enabled", m.isEnabled() && !(m.keybind().isBound() && m.keybind().hold()));
 			if (m.favorite()) mj.addProperty("favorite", true);
 			mj.add("keybind", m.keybind().toJson());
 			if (m.keybind().hold()) mj.add("bindMode", m.bindMode().toJson());
@@ -311,9 +350,9 @@ public final class ConfigManager {
 		return root;
 	}
 
-	private static JsonObject writeSettings(List<Setting<?>> settings) {
+	static JsonObject writeSettings(List<Setting<?>> settings) {
 		JsonObject obj = new JsonObject();
-		for (Setting<?> s : settings) obj.add(s.name(), s.toJson());
+		for (Setting<?> s : settings) if (s.isPersistent()) obj.add(s.name(), s.toJson());
 		return obj;
 	}
 }

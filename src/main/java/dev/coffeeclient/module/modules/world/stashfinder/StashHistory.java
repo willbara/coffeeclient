@@ -67,6 +67,12 @@ public final class StashHistory {
 	}
 
 	public record Loaded(Map<String, Stash> stashes, Map<String, Find> finds) {
+		/** Retain earlier history while giving a new scan priority for current contents. */
+		public void mergeInto(Map<String, Stash> currentStashes, Map<String, Find> currentFinds) {
+			stashes.forEach((key, old) -> currentStashes.merge(key, old, (now, prior) -> merge(prior, now)));
+			finds.forEach((key, old) -> currentFinds.merge(key, old, (now, prior) -> merge(prior, now)));
+		}
+
 		public boolean isEmpty() {
 			return stashes.isEmpty() && finds.isEmpty();
 		}

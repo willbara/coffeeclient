@@ -69,13 +69,13 @@ public final class Jesus extends Module {
 	public final BooleanSetting slowDown = setting(new BooleanSetting("Slow down", "Extra movement option for the NCP bypass", false).visibleWhen(ncpBypass::get));
 	public final EnumSetting<WaterMode> waterMode = setting(new EnumSetting<>("Water mode", "How to treat water: stand on it, bob at the surface, or swim", WaterMode.Solid));
 	public final BooleanSetting dipIfBurning = setting(new BooleanSetting("Dip if burning", "Enter water while on fire", true).visibleWhen(() -> waterMode.get() != WaterMode.Ignore));
-	public final BooleanSetting dipOnSneakWater = setting(new BooleanSetting("Dip on sneak", "Enter water while sneaking", true).visibleWhen(() -> waterMode.get() != WaterMode.Ignore));
-	public final BooleanSetting dipOnFallWater = setting(new BooleanSetting("Dip on fall", "Enter water after a long fall", true).visibleWhen(() -> waterMode.get() != WaterMode.Ignore));
+	public final BooleanSetting dipOnSneakWater = setting(new BooleanSetting("Water dip on sneak", "Enter water while sneaking", true).visibleWhen(() -> waterMode.get() != WaterMode.Ignore));
+	public final BooleanSetting dipOnFallWater = setting(new BooleanSetting("Water dip on fall", "Enter water after a long fall", true).visibleWhen(() -> waterMode.get() != WaterMode.Ignore));
 	public final NumberSetting dipFallHeightWater = setting(new NumberSetting("Water fall height", "Fall height that lets you into the water", 4, 1, 255, 1).visibleWhen(() -> waterMode.get() != WaterMode.Ignore && dipOnFallWater.get()));
 	public final EnumSetting<Mode> lavaMode = setting(new EnumSetting<>("Lava mode", "How to treat lava", Mode.Solid));
 	public final BooleanSetting dipIfFireResistant = setting(new BooleanSetting("Dip if resistant", "Enter lava with fire resistance", true).visibleWhen(() -> lavaMode.get() == Mode.Solid));
-	public final BooleanSetting dipOnSneakLava = setting(new BooleanSetting("Dip on sneak", "Enter lava while sneaking", true).visibleWhen(() -> lavaMode.get() == Mode.Solid));
-	public final BooleanSetting dipOnFallLava = setting(new BooleanSetting("Dip on fall", "Enter lava after a long fall", true).visibleWhen(() -> lavaMode.get() == Mode.Solid));
+	public final BooleanSetting dipOnSneakLava = setting(new BooleanSetting("Lava dip on sneak", "Enter lava while sneaking", true).aliases("Dip on sneak").visibleWhen(() -> lavaMode.get() == Mode.Solid));
+	public final BooleanSetting dipOnFallLava = setting(new BooleanSetting("Lava dip on fall", "Enter lava after a long fall", true).aliases("Dip on fall").visibleWhen(() -> lavaMode.get() == Mode.Solid));
 	public final NumberSetting dipFallHeightLava = setting(new NumberSetting("Lava fall height", "Fall height that lets you into the lava", 4, 1, 255, 1).visibleWhen(() -> lavaMode.get() == Mode.Solid && dipOnFallLava.get()));
 
 	/** Set by the bubble-column mixin. */

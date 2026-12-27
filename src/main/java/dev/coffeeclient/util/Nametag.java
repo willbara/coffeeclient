@@ -69,12 +69,6 @@ public final class Nametag {
 		pose.popMatrix();
 	}
 
-	public static int equipmentHeight(List<ItemStack> items, List<List<Line>> enchantments, boolean showDurability) {
-		int maxEnchantLines = enchantments.stream().mapToInt(List::size).max().orElse(0);
-		boolean anyItems = items.stream().anyMatch(stack -> !stack.isEmpty());
-		return anyItems ? 18 + maxEnchantLines * 7 + (showDurability ? 4 : 0) : 0;
-	}
-
 	public static void draw(Ui ui, float px, float py, List<Line> lines, float scale, boolean background,
 							int backgroundColor, double bar, int barColor, ItemStack icon) {
 		draw(ui.g, px, py, lines, scale, background, backgroundColor, bar, barColor, icon);

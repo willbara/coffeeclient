@@ -73,6 +73,7 @@ public class Bounce extends ElytraFlightMode {
 	@Override
 	public void onTick() {
 		super.onTick();
+		if (!elytraFly.isEnabled()) return;
 		LocalPlayer player = mc.player;
 		if (player == null || mc.getConnection() == null) return;
 		now++;

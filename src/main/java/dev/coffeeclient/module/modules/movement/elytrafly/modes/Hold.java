@@ -30,6 +30,7 @@ public class Hold extends ElytraFlightMode {
 	@Override
 	public void onTick() {
 		super.onTick();
+		if (!elytraFly.isEnabled()) return;
 		LocalPlayer p = mc.player;
 		if (p == null || !p.isFallFlying()) return;
 		double out = switch (elytraFly.holdTarget.get()) {

@@ -43,4 +43,23 @@ class HudElementTest {
 			}
 		}
 	}
+
+	@Test
+	void textPanelsBuildRowsOncePerFrame() {
+		var element = new dev.coffeeclient.hud.elements.TextLinesElement("test", "Test") {
+			int calls;
+			@Override public boolean isEnabled() { return true; }
+			@Override public void toggle() {}
+			@Override protected int[] defaultPosition(int w, int h) { return new int[] {0, 0}; }
+			@Override protected java.util.List<String[]> lines() { calls++; return java.util.List.of(); }
+		};
+		for (int frame = 1; frame <= 3; frame++) {
+			element.beginFrame();
+			element.x(640, 1f);
+			element.y(640, 360, 1f);
+			element.width();
+			element.height();
+			assertEquals(frame, element.calls);
+		}
+	}
 }

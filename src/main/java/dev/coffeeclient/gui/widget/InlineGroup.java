@@ -20,12 +20,6 @@ public class InlineGroup extends Container {
 		return this;
 	}
 
-	public int preferredWidth() {
-		int w = 0;
-		for (Slot s : slots) w += s.width();
-		return w + GAP * Math.max(0, slots.size() - 1);
-	}
-
 	private void layout() {
 		int cx = x;
 		for (Slot s : slots) {

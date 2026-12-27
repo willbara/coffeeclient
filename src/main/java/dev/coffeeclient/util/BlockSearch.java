@@ -19,6 +19,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -49,6 +50,11 @@ import java.util.function.Predicate;
  */
 public final class BlockSearch {
 	public static final int MAX_PER_CHUNK = 2048;
+
+	// Keep queued work as coordinates until the worker has capacity for more section copies.
+	private static final int MAX_QUEUED = 48;
+	private static final int MAX_CHUNKS_PER_TICK = 64;
+	private static final long COPY_BUDGET_NS = 1_500_000L;
 
 	private static final Map<Object, Search> SEARCHES = new HashMap<>();
 	/** Finished jobs, handed from the worker to the client thread. */
@@ -86,14 +92,17 @@ public final class BlockSearch {
 		bus.subscribe(Events.ChunkLoad.class, e -> {
 			if (SEARCHES.isEmpty()) return;
 			useLevel(e.level());
-			for (Search search : SEARCHES.values()) search.submit(e.chunk());
+			for (Search search : SEARCHES.values()) search.enqueue(e.chunk().getPos());
 		});
 		bus.subscribe(Events.ChunkUnload.class, e -> {
 			if (SEARCHES.isEmpty() || e.level() != level) return;
 			long key = e.chunk().getPos().pack();
 			for (Search search : SEARCHES.values()) search.drop(key);
 		});
-		bus.subscribe(Events.Tick.class, e -> drain());
+		bus.subscribe(Events.Tick.class, e -> {
+			drain();
+			if (level != null && !SEARCHES.isEmpty()) pump();
+		});
 		bus.subscribe(Events.GameLeft.class, e -> {
 			for (Search search : SEARCHES.values()) search.clear();
 			level = null;
@@ -136,6 +145,25 @@ public final class BlockSearch {
 			useLevel(current);
 			for (Search search : SEARCHES.values()) search.submitLoaded(current);
 		}
+	}
+
+	/** Only the client thread submits jobs. Limit both the copies per tick and the worker backlog. */
+	private static void pump() {
+		long start = System.nanoTime();
+		int left = MAX_CHUNKS_PER_TICK;
+		boolean progressed;
+		do {
+			progressed = false;
+			for (Search search : SEARCHES.values()) {
+				if (search.waiting.isEmpty()) continue;
+				if (WORKER.getQueue().size() >= MAX_QUEUED) return;
+				ChunkPos pos = search.waiting.removeFirst();
+				LevelChunk chunk = level.getChunkSource().getChunk(pos.x(), pos.z(), ChunkStatus.FULL, false);
+				if (chunk != null) search.submit(chunk);
+				progressed = true;
+				if (--left == 0 || System.nanoTime() - start >= COPY_BUDGET_NS) return;
+			}
+		} while (progressed);
 	}
 
 	/** A module's share of a search. */
@@ -182,7 +210,7 @@ public final class BlockSearch {
 		/** True while some loaded chunks are still being searched. */
 		public boolean searching() {
 			drain();
-			return !search.pending.isEmpty();
+			return !search.waiting.isEmpty() || !search.pending.isEmpty();
 		}
 
 		/** Stops sharing; the search ends when its last handle is released. Safe to call twice. */
@@ -198,6 +226,7 @@ public final class BlockSearch {
 
 	private static final class Search {
 		final Predicate<BlockState> match;
+		final LinkedHashSet<ChunkPos> waiting = new LinkedHashSet<>();
 		/** Matches per chunk, as packed block positions. */
 		final Long2ObjectOpenHashMap<LongOpenHashSet> byChunk = new Long2ObjectOpenHashMap<>();
 		/** Chunks whose worker job has not come back yet. */
@@ -214,19 +243,33 @@ public final class BlockSearch {
 			if (mc.player == null) return;
 			ChunkPos center = mc.player.chunkPosition();
 			int r = mc.options.getEffectiveRenderDistance() + 2;
-			for (int x = -r; x <= r; x++) {
-				for (int z = -r; z <= r; z++) {
-					LevelChunk chunk = level.getChunkSource().getChunk(center.x() + x, center.z() + z, ChunkStatus.FULL, false);
-					if (chunk != null) submit(chunk);
+			// Walk concentric rings. Resolve each coordinate to a live chunk only when we copy it.
+			waiting.add(center);
+			for (int d = 1; d <= r; d++) {
+				for (int i = -d; i < d; i++) {
+					waiting.add(new ChunkPos(center.x() + i, center.z() - d));
+					waiting.add(new ChunkPos(center.x() + d, center.z() + i));
+					waiting.add(new ChunkPos(center.x() - i, center.z() + d));
+					waiting.add(new ChunkPos(center.x() - d, center.z() - i));
 				}
 			}
+		}
+
+		void enqueue(ChunkPos pos) {
+			cancel(pos.pack());
+			waiting.add(pos);
+		}
+
+		void cancel(long key) {
+			Job old = pending.remove(key);
+			if (old == null) return;
+			old.cancelled = true;
+			WORKER.remove(old);
 		}
 
 		/** Copies the sections that may hold a match and queues them for the worker (client thread). */
 		void submit(LevelChunk chunk) {
 			long key = chunk.getPos().pack();
-			Job old = pending.remove(key);
-			if (old != null) old.cancelled = true;
 
 			LevelChunkSection[] sections = chunk.getSections();
 			List<PalettedContainer<BlockState>> copies = new ArrayList<>();
@@ -292,13 +335,17 @@ public final class BlockSearch {
 		}
 
 		void drop(long chunk) {
-			Job job = pending.remove(chunk);
-			if (job != null) job.cancelled = true;
+			waiting.remove(new ChunkPos(ChunkPos.getX(chunk), ChunkPos.getZ(chunk)));
+			cancel(chunk);
 			if (byChunk.remove(chunk) != null) version++;
 		}
 
 		void clear() {
-			for (Job job : pending.values()) job.cancelled = true;
+			waiting.clear();
+			for (Job job : pending.values()) {
+				job.cancelled = true;
+				WORKER.remove(job);
+			}
 			pending.clear();
 			if (!byChunk.isEmpty()) version++;
 			byChunk.clear();

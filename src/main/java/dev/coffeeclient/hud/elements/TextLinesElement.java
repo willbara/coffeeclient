@@ -37,19 +37,35 @@ public abstract class TextLinesElement extends HudElement {
 		return CoffeeClient.modules().get(HudModule.class);
 	}
 
+	private List<String[]> frameRows;
+	private int frameWidth;
+
+	@Override
+	public void beginFrame() {
+		frameRows = null;
+		frameWidth = 0;
+	}
+
+	private List<String[]> rows() {
+		if (frameRows == null) frameRows = lines();
+		return frameRows;
+	}
+
 	/** Pairs of label and value. */
 	protected abstract List<String[]> lines();
 
 	@Override
 	public int width() {
+		if (frameWidth != 0) return frameWidth;
 		int w = 20;
-		for (String[] l : lines()) w = Math.max(w, Draw.width(l[0]) + 4 + Draw.width(l[1]));
-		return gridded(w + 10);
+		for (String[] l : rows()) w = Math.max(w, Draw.width(l[0]) + 4 + Draw.width(l[1]));
+		frameWidth = gridded(w + 10);
+		return frameWidth;
 	}
 
 	@Override
 	public int height() {
-		return gridded(lines().size() * LINE_H + 4);
+		return gridded(rows().size() * LINE_H + 4);
 	}
 
 	@Override
@@ -57,7 +73,7 @@ public abstract class TextLinesElement extends HudElement {
 		Theme t = ui.theme;
 		int w = width(), h = height();
 		if (background()) Draw.hudBackground(ui.g, x, y, w, h, hud().backgroundColor.argb());
-		List<String[]> lines = lines();
+		List<String[]> lines = rows();
 		int ly = y + (h - lines.size() * LINE_H) / 2;
 		for (int i = 0; i < lines.size(); i++) {
 			String[] l = lines.get(i);

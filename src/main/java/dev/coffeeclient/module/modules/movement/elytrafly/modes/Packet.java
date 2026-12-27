@@ -30,6 +30,7 @@ public class Packet extends ElytraFlightMode {
 	@Override
 	public void onTick() {
 		super.onTick();
+		if (!elytraFly.isEnabled()) return;
 		if (mc.player == null || mc.getConnection() == null) return;
 
 		if (mc.player.getItemBySlot(EquipmentSlot.CHEST).getItem() != Items.ELYTRA || mc.player.fallDistance <= 0.2 || mc.options.keyShift.isDown())

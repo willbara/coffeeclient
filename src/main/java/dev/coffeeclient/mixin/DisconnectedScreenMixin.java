@@ -1,7 +1,6 @@
 package dev.coffeeclient.mixin;
 
 import dev.coffeeclient.core.CoffeeClient;
-import dev.coffeeclient.module.ModuleManager;
 import dev.coffeeclient.module.modules.misc.AutoReconnect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -41,10 +40,9 @@ public abstract class DisconnectedScreenMixin extends Screen {
 	@Inject(method = "init", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/layouts/LinearLayout;arrangeElements()V", shift = At.Shift.BEFORE))
 	private void coffeeclient$addButtons(CallbackInfo ci) {
 		AutoReconnect module = CoffeeClientModule();
-		if (module == null || module.lastServer == null) return;
-		if (module.hideButtons.get()) return;
-
+		if (module == null || AutoReconnect.lastServer == null) return;
 		time = module.delay.get() * 20.0;
+		if (module.hideButtons.get()) return;
 		reconnectBtn = Button.builder(Component.literal(getText()), b -> tryConnecting()).build();
 		layout.addChild(reconnectBtn);
 		layout.addChild(Button.builder(Component.literal("Toggle Auto Reconnect"), b -> {
@@ -57,7 +55,7 @@ public abstract class DisconnectedScreenMixin extends Screen {
 	@Override
 	public void tick() {
 		AutoReconnect module = CoffeeClientModule();
-		if (module == null || !module.isEnabled() || module.lastServer == null) return;
+		if (module == null || !module.countingDown() || AutoReconnect.lastServer == null) return;
 
 		if (time <= 0) {
 			tryConnecting();
@@ -71,15 +69,15 @@ public abstract class DisconnectedScreenMixin extends Screen {
 	private String getText() {
 		AutoReconnect module = CoffeeClientModule();
 		String t = "Reconnect";
-		if (module != null && module.isEnabled()) t += " " + String.format("(%.1f)", time / 20.0);
+		if (module != null && module.countingDown()) t += " " + String.format("(%.1f)", time / 20.0);
 		return t;
 	}
 
 	@Unique
 	private void tryConnecting() {
 		AutoReconnect module = CoffeeClientModule();
-		if (module == null || module.lastServer == null) return;
-		ServerData sd = module.lastServer;
+		if (module == null || AutoReconnect.lastServer == null) return;
+		ServerData sd = AutoReconnect.lastServer;
 		ServerAddress addr = ServerAddress.parseString(sd.ip);
 		ConnectScreen.startConnecting(new TitleScreen(), Minecraft.getInstance(), addr, sd, false, null);
 	}
@@ -87,7 +85,7 @@ public abstract class DisconnectedScreenMixin extends Screen {
 	@Unique
 	private static AutoReconnect CoffeeClientModule() {
 		try {
-			return (AutoReconnect) CoffeeClient.modules().get(AutoReconnect.class);
+			return CoffeeClient.modules().get(AutoReconnect.class);
 		} catch (Throwable t) {
 			return null;
 		}

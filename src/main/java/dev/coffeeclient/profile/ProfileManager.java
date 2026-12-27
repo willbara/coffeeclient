@@ -1,9 +1,11 @@
 package dev.coffeeclient.profile;
 
+import com.google.common.net.InternetDomainName;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.coffeeclient.core.CoffeeClient;
+import dev.coffeeclient.util.Async;
 import dev.coffeeclient.util.JsonFiles;
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ScheduledFuture;
 import java.util.stream.Stream;
 
 /**
@@ -30,6 +33,7 @@ public final class ProfileManager {
 	private final List<Profile> profiles = new ArrayList<>();
 	private String active;
 	private int revision;
+	private ScheduledFuture<?> pending;
 
 	public ProfileManager(Path file) {
 		this.file = file;
@@ -63,19 +67,21 @@ public final class ProfileManager {
 	}
 
 	/** Apply a profile's configuration to the live config. */
-	public void apply(Profile profile) {
-		if (profile == null) return;
-		CoffeeClient.config().applySnapshot(profile.config().deepCopy());
+	public boolean apply(Profile profile) {
+		if (profile == null || !CoffeeClient.config().applySnapshot(profile.config().deepCopy())) return false;
 		active = profile.name();
 		save();
+		return true;
 	}
 
 	public void rename(Profile profile, String name) {
 		if (profile == null || name == null || name.isBlank()) return;
 		String clean = name.trim();
 		if (!clean.equalsIgnoreCase(profile.name()) && hasName(clean)) return;
+		if (clean.equals(profile.name())) return;
+		boolean wasActive = profile.name().equals(active);
 		profile.rename(clean);
-		if (profile.name().equals(active)) active = profile.name();
+		if (wasActive) active = profile.name();
 		save();
 	}
 
@@ -86,7 +92,7 @@ public final class ProfileManager {
 	}
 
 	public void setServers(Profile profile, String servers) {
-		if (profile == null) return;
+		if (profile == null || profile.servers().equals(servers == null ? "" : servers.trim())) return;
 		profile.setServers(servers);
 		save();
 	}
@@ -99,8 +105,8 @@ public final class ProfileManager {
 			for (String server : profile.servers().split(",")) {
 				if (server.isBlank() || !rootDomain(server).equals(root)) continue;
 				if (!profile.name().equals(active)) {
-					apply(profile);
-					CoffeeClient.hud().toast("Loaded profile " + profile.name() + " for " + root, CoffeeClient.theme().accent);
+					if (apply(profile)) CoffeeClient.hud().toast("Loaded profile " + profile.name() + " for " + root, CoffeeClient.theme().accent);
+					else CoffeeClient.hud().toast("Invalid config version in " + profile.name(), CoffeeClient.theme().error);
 				}
 				return;
 			}
@@ -109,12 +115,14 @@ public final class ProfileManager {
 
 	/** "Play.Example.com:25565" and "example.com" both give "example.com"; IP addresses stay whole. */
 	static String rootDomain(String address) {
-		String host = address.trim().toLowerCase(java.util.Locale.ROOT);
+		String host = address.trim().toLowerCase(Locale.ROOT);
+		if (host.startsWith("[") && host.contains("]")) return host.substring(1, host.indexOf(']'));
 		int colon = host.lastIndexOf(':');
 		if (colon > 0 && host.indexOf(':') == colon) host = host.substring(0, colon);
-		if (host.matches("[0-9.]+") || host.contains(":")) return host;
-		String[] parts = host.split("\\.");
-		return parts.length <= 2 ? host : parts[parts.length - 2] + "." + parts[parts.length - 1];
+		if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+		if (host.contains(":") || !InternetDomainName.isValid(host)) return host;
+		InternetDomainName domain = InternetDomainName.from(host);
+		return domain.isUnderPublicSuffix() ? domain.topPrivateDomain().toString() : host;
 	}
 
 	public void remove(Profile profile) {
@@ -244,6 +252,22 @@ public final class ProfileManager {
 
 	private void save() {
 		revision++;
+		if (pending != null) pending.cancel(false);
+		// Only the small metadata objects need copying. Captured profile trees are replaced as a unit.
+		JsonObject snapshot = snapshot();
+		pending = Async.ioLater(() -> write(snapshot), 500);
+	}
+
+	/** Queue a last edit before the shutdown I/O barrier, even if its debounce hasn't expired. */
+	public void flushPending() {
+		if (pending != null && pending.cancel(false)) {
+			JsonObject snapshot = snapshot();
+			Async.io(() -> write(snapshot));
+		}
+		pending = null;
+	}
+
+	private JsonObject snapshot() {
 		JsonObject root = new JsonObject();
 		if (active != null) root.addProperty("active", active);
 		JsonArray arr = new JsonArray();
@@ -256,6 +280,10 @@ public final class ProfileManager {
 			arr.add(o);
 		}
 		root.add("profiles", arr);
+		return root;
+	}
+
+	private void write(JsonObject root) {
 		try {
 			JsonFiles.writeAtomic(file, JsonFiles.GSON.toJson(root));
 		} catch (Exception e) {

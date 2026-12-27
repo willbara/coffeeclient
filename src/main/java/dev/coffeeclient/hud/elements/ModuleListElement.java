@@ -22,15 +22,16 @@ import java.util.Map;
 public final class ModuleListElement extends HudElement {
 	private static final int LINE_H = 10;
 	private static final int INFO_GAP = 4;
-	/** width(), height() and render() all run in one frame; reuse one list across them. */
-	private static final long CACHE_NS = 2_000_000L;
 
 	private record Row(Module module, String name, String info, int nameWidth, int width) {
 	}
 
 	private final Map<Module, Float> slide = new HashMap<>();
 	private List<Row> rows;
-	private long rowsAt;
+	@Override
+	public void beginFrame() {
+		rows = null;
+	}
 	/** Lines that fit on screen, measured last frame; the rest fold into a "+N more" line. */
 	private int maxLines = Integer.MAX_VALUE;
 
@@ -53,9 +54,7 @@ public final class ModuleListElement extends HudElement {
 	}
 
 	private List<Row> rows() {
-		long now = System.nanoTime();
-		if (rows != null && now - rowsAt < CACHE_NS) return rows;
-		rowsAt = now;
+		if (rows != null) return rows;
 		HudModule hud = hud();
 		boolean showInfo = hud.moduleInfo.get();
 		List<Row> out = new ArrayList<>();

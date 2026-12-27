@@ -28,6 +28,7 @@ import dev.coffeeclient.module.modules.combat.AutoTotem;
 import dev.coffeeclient.module.modules.combat.CrystalAura;
 import dev.coffeeclient.module.modules.combat.KillAura;
 import dev.coffeeclient.module.modules.misc.AutoDisable;
+import dev.coffeeclient.module.modules.misc.AutoReconnect;
 import dev.coffeeclient.module.modules.misc.ChatEffects;
 import dev.coffeeclient.module.modules.client.Notifier;
 import dev.coffeeclient.module.modules.misc.ChatTweaks;
@@ -164,13 +165,15 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 			commandExtras(context);
 			chatBoxCompletesCommands(context);
 			holdBindReleases(context);
+			layoutAndReconnect(context);
 			windows(context);
 			themesRememberTheirSettings(context);
 			chatTools(context);
 			spoofsAndView(context, server);
 			speedMovesFaster(context, server);
 			killAuraHits(context, server);
-			crystalAuraHits(context, server);
+			crystalAuraHits(context, server, false);
+			crystalAuraHits(context, server, true);
 			packetApplyAndLatency(context, server);
 			autoTotemRefills(context, server);
 			autoDisableOnSetback(context, server);
@@ -254,7 +257,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		});
 		check(placeholders.equals("true false false"), "NewChunks placeholder: all air and all plains only (" + placeholders + ")");
 
-		Path dir = context.computeOnClient(mc -> CoffeeClient.config().directory().resolve("chunkdata").resolve("singleplayer").resolve("minecraft_overworld"));
+		Path dir = context.computeOnClient(mc -> CoffeeClient.config().directory().resolve("chunkdata").resolve(dev.coffeeclient.util.WorldStorage.singleplayer(mc.getSingleplayerServer())).resolve("minecraft_overworld"));
 		try {
 			Files.createDirectories(dir);
 			Files.writeString(dir.resolve("OldChunkData.txt"), "1,1\nbroken line\n2,2\n9000,9000\n");
@@ -1321,6 +1324,32 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		});
 	}
 
+	private static void layoutAndReconnect(ClientGameTestContext context) {
+		context.runOnClient(mc -> {
+			var hud = CoffeeClient.hud();
+			var original = hud.toJson();
+			hud.resetLayout();
+			var empty = hud.toJson();
+			var panel = hud.elements().getFirst();
+			panel.restorePosition(1, 1, 30, 40);
+			var placed = hud.toJson();
+			hud.fromJson(empty);
+			check(panel.savedPosition() == null, "an empty HUD layout clears a manually positioned panel");
+			hud.fromJson(placed);
+			check(placed.equals(hud.toJson()), "switching back restores the saved HUD layout");
+			hud.fromJson(original);
+
+			var reconnect = module(AutoReconnect.class);
+			boolean enabled = reconnect.isEnabled();
+			reconnect.setEnabledSilently(true);
+			AutoReconnect.pauseUntilJoin();
+			check(reconnect.isEnabled() && !reconnect.countingDown(), "a deliberate exit pauses AutoReconnect without disabling it");
+			AutoReconnect.onJoin();
+			check(reconnect.countingDown(), "joining again restores automatic reconnects");
+			reconnect.setEnabledSilently(enabled);
+		});
+	}
+
 	/** A Hold bind switches its module off on the next tick once the key is no longer down. */
 	private static void holdBindReleases(ClientGameTestContext context) {
 		context.runOnClient(mc -> {
@@ -1331,6 +1360,9 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 			// The press arrives as an event; the key itself is not down, as after a release behind a screen.
 			CoffeeClient.events().post(new Events.KeyPress(com.mojang.blaze3d.platform.InputConstants.KEY_F6, 0, 1, 0, false));
 			check(step.isEnabled(), "a Hold bind switches its module on when pressed");
+			var snapshot = CoffeeClient.config().snapshot();
+			check(!snapshot.getAsJsonObject("modules").getAsJsonObject(step.name()).get("enabled").getAsBoolean(),
+				"a held key is never saved as permanently enabled");
 		});
 		context.waitTicks(2);
 		context.runOnClient(mc -> {
@@ -2095,7 +2127,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 	}
 
 	/** CrystalAura places a crystal on obsidian next to a zombie and blows it up. */
-	private static void crystalAuraHits(ClientGameTestContext context, TestServerContext server) {
+	private static void crystalAuraHits(ClientGameTestContext context, TestServerContext server, boolean async) {
 		server.runCommand("tp @a 0 -60 0 0 0");
 		// KillAura's zombie dropped loot here; an item on the obsidian would block the crystal, as in vanilla.
 		server.runCommand("kill @e[type=minecraft:item]");
@@ -2108,6 +2140,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		context.runOnClient(mc -> {
 			CrystalAura aura = module(CrystalAura.class);
 			aura.entities.set(List.of("minecraft:zombie"));
+			aura.asyncCalc.set(async);
 			aura.minDamage.set(1.0);
 			aura.setEnabled(true);
 		});
@@ -2124,6 +2157,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		context.runOnClient(mc -> {
 			CrystalAura aura = module(CrystalAura.class);
 			aura.setEnabled(false);
+			aura.asyncCalc.reset();
 			aura.entities.reset();
 			aura.minDamage.reset();
 		});
@@ -2133,7 +2167,7 @@ public final class CoffeeGameTest implements FabricClientGameTest {
 		server.runCommand("setblock 1 -61 2 minecraft:grass_block");
 		server.runCommand("item replace entity @a hotbar.0 with minecraft:air");
 		// Burning in daylight costs a point or two; a crystal blast this close kills.
-		check(health < 10, "CrystalAura places and breaks a crystal (zombie health " + health + "; " + status + ")");
+		check(health < 10, "CrystalAura places and breaks a crystal (async " + async + ", zombie health " + health + "; " + status + ")");
 	}
 
 	/**

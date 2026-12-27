@@ -54,6 +54,7 @@ public class Pitch40 extends ElytraFlightMode {
 	@Override
 	public void onTick() {
 		super.onTick();
+		if (!elytraFly.isEnabled()) return;
 		if (mc.player == null) return;
 
 		if (pitchingDown && mc.player.getY() <= lower) {

@@ -192,7 +192,9 @@ public class ProfilesScreen extends CoffeeScreen {
 		y += 22;
 
 		int third = (w - 8) / 3;
-		editor.add(new Button("Load", () -> profiles().apply(profile))).setBounds(x, y, third, 16);
+		editor.add(new Button("Load", () -> {
+			if (!profiles().apply(profile)) CoffeeClient.hud().toast("Invalid config version in " + profile.name(), theme().error);
+		})).setBounds(x, y, third, 16);
 		editor.add(new Button("Overwrite", () -> select(profiles().capture(profile.name())))).setBounds(x + third + 4, y, third, 16);
 		editor.add(new Button("Delete", () -> {
 			profiles().remove(profile);

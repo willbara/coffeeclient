@@ -19,6 +19,8 @@ import dev.coffeeclient.util.Nametag;
 import dev.coffeeclient.util.WorldProjector;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
+import net.minecraft.core.BlockPos;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
@@ -135,7 +137,7 @@ public final class ItemESP extends Module {
 
 	private boolean matches(ItemEntity e) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || e.distanceTo(mc.player) > range.get() || ignored.has(e.getItem())) return false;
+		if (mc.player == null || e.distanceToSqr(mc.player) > range.get() * range.get() || ignored.has(e.getItem())) return false;
 		if (onlyEnchanted.get() && EnchantmentHelper.getEnchantmentsForCrafting(e.getItem()).isEmpty()) return false;
 		if (filter.get() == Filter.ALL) return true;
 		boolean listed = items.has(e.getItem());
@@ -179,7 +181,75 @@ public final class ItemESP extends Module {
 		return -1;
 	}
 
-	private record Group(ItemStack stack, Vec3 pos, int count, double distance, double labelOffset) {
+	static final class Group {
+		final ItemStack stack;
+		final Vec3 pos;
+		final double distanceSq, labelOffset;
+		final int order;
+		int count;
+		Group previous;
+
+		Group(ItemStack stack, Vec3 pos, double distanceSq, double labelOffset, int order) {
+			this.stack = stack;
+			this.pos = pos;
+			this.distanceSq = distanceSq;
+			this.labelOffset = labelOffset;
+			this.order = order;
+			count = stack.getCount();
+		}
+	}
+
+	/** Index larger batches by cells two radii wide. A drop can touch at most eight cells. */
+	final class Groups {
+		final List<Group> all = new ArrayList<>();
+		private final double radius = merge.get();
+		private Long2ObjectOpenHashMap<Group> cells;
+
+		void add(ItemStack stack, Vec3 pos, Vec3 camera, double offset) {
+			if (radius > 0) {
+				Group match = find(stack, pos);
+				if (match != null) {
+					match.count += stack.getCount();
+					return;
+				}
+			}
+			Group group = new Group(stack, pos, pos.distanceToSqr(camera), offset, all.size());
+			all.add(group);
+			if (cells != null) index(group);
+			else if (radius > 0 && all.size() == 32) {
+				cells = new Long2ObjectOpenHashMap<>();
+				for (Group g : all) index(g);
+			}
+		}
+
+		private int cell(double coordinate) {
+			return (int) Math.floor(coordinate / (2 * radius));
+		}
+
+		private void index(Group g) {
+			g.previous = cells.put(BlockPos.asLong(cell(g.pos.x), cell(g.pos.y), cell(g.pos.z)), g);
+		}
+
+		private Group find(ItemStack stack, Vec3 pos) {
+			double r2 = radius * radius;
+			if (cells == null) {
+				for (Group g : all) if (g.pos.distanceToSqr(pos) <= r2 && sameGroup(g.stack, stack)) return g;
+				return null;
+			}
+			// Match the earliest anchor even when several neighbouring groups could take this drop.
+			Group best = null;
+			int x1 = cell(pos.x + radius), y1 = cell(pos.y + radius), z1 = cell(pos.z + radius);
+			for (int x = cell(pos.x - radius); x <= x1; x++) {
+				for (int y = cell(pos.y - radius); y <= y1; y++) {
+					for (int z = cell(pos.z - radius); z <= z1; z++) {
+						for (Group g = cells.get(BlockPos.asLong(x, y, z)); g != null; g = g.previous) {
+							if ((best == null || g.order < best.order) && g.pos.distanceToSqr(pos) <= r2 && sameGroup(g.stack, stack)) best = g;
+						}
+					}
+				}
+			}
+			return best;
+		}
 	}
 
 	@Override
@@ -187,47 +257,34 @@ public final class ItemESP extends Module {
 		Minecraft mc = mc();
 		if (!nametags.get() || mc.level == null || mc.player == null) return;
 		float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-		List<Group> groups = new ArrayList<>();
-		double radius = merge.get();
+		Groups groups = new Groups();
 		for (Entity e : mc.level.entitiesForRendering()) {
 			if (!(e instanceof ItemEntity item) || !matches(item)) continue;
-			Vec3 pos = item.getPosition(pt);
-			ItemStack stack = item.getItem();
-			boolean merged = false;
-			if (radius > 0) {
-				for (int i = 0; i < groups.size(); i++) {
-					Group g = groups.get(i);
-					if (g.pos().distanceTo(pos) <= radius && sameGroup(g.stack(), stack)) {
-						groups.set(i, new Group(g.stack(), g.pos(), g.count() + stack.getCount(), g.distance(), g.labelOffset()));
-						merged = true;
-						break;
-					}
-				}
-			}
-			if (!merged) groups.add(new Group(stack, pos, stack.getCount(), pos.distanceTo(projector.camera()), item.getEyeHeight(item.getPose()) + 0.2));
+			groups.add(item.getItem(), item.getPosition(pt), projector.camera(), item.getEyeHeight(item.getPose()) + 0.2);
 		}
-		groups.sort(Comparator.comparingDouble(Group::distance));
+		groups.all.sort(Comparator.comparingDouble(g -> g.distanceSq));
 		int shown = 0;
-		for (Group g : groups) {
-			if (shown++ >= maxLabels.intValue()) break;
-			float[] p = projector.project(g.pos().x, g.pos().y + g.labelOffset(), g.pos().z);
+		for (Group g : groups.all) {
+			if (shown >= maxLabels.intValue()) break;
+			float[] p = projector.project(g.pos.x, g.pos.y + g.labelOffset, g.pos.z);
 			if (!projector.onScreen(p, 20)) continue;
-			String text = g.stack().getHoverName().getString();
-			boolean specialLabel = special.has(g.stack()) && !specialOutlineOnly.get();
-			int own = ownColor(g.stack());
+			shown++;
+			String text = g.stack.getHoverName().getString();
+			boolean specialLabel = special.has(g.stack) && !specialOutlineOnly.get();
+			int own = ownColor(g.stack);
 			int color = specialLabel ? 0xFF000000 | specialArgb() & 0xFFFFFF
 				: own >= 0 ? 0xFF000000 | own
-				: rarityText.get() ? 0xFF000000 | rarityColor(g.stack()) : Colors.withAlpha(textColor.argb(), 255);
+				: rarityText.get() ? 0xFF000000 | rarityColor(g.stack) : Colors.withAlpha(textColor.argb(), 255);
 			List<Nametag.Segment> segments = new ArrayList<>();
 			segments.add(new Nametag.Segment(text, color));
-			if (showCount.get()) segments.add(new Nametag.Segment(" x" + g.count(), 0xFFE8B923));
+			if (showCount.get()) segments.add(new Nametag.Segment(" x" + g.count, 0xFFE8B923));
 			if (enchantments.get()) {
-				String ench = enchantText(g.stack());
+				String ench = enchantText(g.stack);
 				if (!ench.isEmpty()) segments.add(new Nametag.Segment(" [" + ench + "]", 0xFFB48CFF));
 			}
-			if (showDistance.get()) segments.add(new Nametag.Segment(String.format(Locale.ROOT, "  %.0fm", g.distance()), ui.theme.dimText));
+			if (showDistance.get()) segments.add(new Nametag.Segment(String.format(Locale.ROOT, "  %.0fm", Math.sqrt(g.distanceSq)), ui.theme.dimText));
 			Nametag.drawSegments(ui, p[0], p[1], segments, scale.floatValue(), background.get(), ui.theme.panel,
-				icon.get() ? g.stack() : null);
+				icon.get() ? g.stack : null);
 		}
 	}
 }

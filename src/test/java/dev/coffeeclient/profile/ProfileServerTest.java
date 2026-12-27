@@ -12,4 +12,10 @@ class ProfileServerTest {
 		assertEquals("localhost", ProfileManager.rootDomain("localhost"));
 		assertEquals("10.0.0.5", ProfileManager.rootDomain("10.0.0.5:25565"));
 	}
+	@Test
+	void differentRegistrableDomainsStaySeparate() {
+		assertEquals("example.co.uk", ProfileManager.rootDomain("Play.Example.Co.Uk.:25565"));
+		assertEquals("unrelated.co.uk", ProfileManager.rootDomain("unrelated.co.uk"));
+		assertEquals("2001:db8::1", ProfileManager.rootDomain("[2001:db8::1]:25565"));
+	}
 }

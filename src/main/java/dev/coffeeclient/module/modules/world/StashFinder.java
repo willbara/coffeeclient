@@ -1,6 +1,7 @@
 package dev.coffeeclient.module.modules.world;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.coffeeclient.config.ConfigManager;
 import dev.coffeeclient.core.CoffeeClient;
 import dev.coffeeclient.core.EventBus;
@@ -12,21 +13,19 @@ import dev.coffeeclient.hud.HudElement;
 import dev.coffeeclient.hud.ModuleHudElement;
 import dev.coffeeclient.module.Category;
 import dev.coffeeclient.module.Module;
-import dev.coffeeclient.render.EspRender;
-import dev.coffeeclient.render.Tracers;
-import dev.coffeeclient.util.WorldProjector;
-import dev.coffeeclient.render.WorldOverlays;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.coffeeclient.module.modules.exploit.NewChunks;
 import dev.coffeeclient.module.modules.render.NaturalLoot;
 import dev.coffeeclient.module.modules.world.stashfinder.HistoryRow;
 import dev.coffeeclient.module.modules.world.stashfinder.Hub;
 import dev.coffeeclient.module.modules.world.stashfinder.Kind;
-import dev.coffeeclient.module.modules.world.stashfinder.StashHistory;
-import dev.coffeeclient.module.modules.world.stashfinder.Zones;
 import dev.coffeeclient.module.modules.world.stashfinder.MiningTrails;
 import dev.coffeeclient.module.modules.world.stashfinder.NaturalBlocks;
+import dev.coffeeclient.module.modules.world.stashfinder.StashHistory;
+import dev.coffeeclient.module.modules.world.stashfinder.Zones;
+import dev.coffeeclient.render.EspRender;
 import dev.coffeeclient.render.OverlayRenderer;
+import dev.coffeeclient.render.Tracers;
+import dev.coffeeclient.render.WorldOverlays;
 import dev.coffeeclient.setting.ActionSetting;
 import dev.coffeeclient.setting.BlockListSetting;
 import dev.coffeeclient.setting.BooleanSetting;
@@ -38,9 +37,12 @@ import dev.coffeeclient.setting.Setting;
 import dev.coffeeclient.util.Async;
 import dev.coffeeclient.util.Colors;
 import dev.coffeeclient.util.Jingle;
-import dev.coffeeclient.util.Sounds;
 import dev.coffeeclient.util.JsonFiles;
+import dev.coffeeclient.util.Sounds;
+import dev.coffeeclient.util.WorldProjector;
+import dev.coffeeclient.util.WorldStorage;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -66,6 +68,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Finds player storage by scanning block entities in loaded chunks, remembering stashes and
@@ -131,7 +134,7 @@ public final class StashFinder extends Module {
 	public final BooleanSetting manMadeBlocks = group(new BooleanSetting("Man-made blocks", "Highlight blocks that world generation doesn't place", false), "Man-made");
 	public final BlockListSetting naturalBlocks = group(new BlockListSetting("Natural blocks", "Blocks never counted as man-made", NaturalBlocks.NATURAL), "Man-made");
 	public final NumberSetting manMadeMinY = group(new NumberSetting("Min Y", "Lowest Y scanned", -64, -64, 320, 1), "Man-made");
-	public final NumberSetting manMadeMaxY = group(new NumberSetting("Max Y", "Highest Y scanned", 320, -64, 320, 1), "Man-made");
+	public final NumberSetting manMadeMaxY = group(new NumberSetting("Man-made max Y", "Highest Y scanned", 320, -64, 320, 1), "Man-made");
 	public final ColorSetting manMadeColor = group(new ColorSetting("Man-made color", "Colour of man-made blocks", 0xFFFF3030), "Man-made");
 
 	public final BooleanSetting tunnels = group(new BooleanSetting("Tunnels and holes", "Find dug tunnels, holes, staircases and shafts", false), "Tunnels");
@@ -180,7 +183,7 @@ public final class StashFinder extends Module {
 	public final BooleanSetting miningTrails = group(new BooleanSetting("Mining trails", "Find lines of dropped items underground, left by someone mining", false), "Mining trails");
 	public final NumberSetting trailJoin = group(new NumberSetting("Join distance", "Largest gap between drops in one line", 6, 2, 24, 1), "Mining trails");
 	public final NumberSetting trailMinDrops = group(new NumberSetting("Min drops", "Fewest drops that make a line", 4, 2, 32, 1), "Mining trails");
-	public final NumberSetting trailMaxY = group(new NumberSetting("Max Y", "Only drops at or below this height", 64, -64, 320, 1), "Mining trails");
+	public final NumberSetting trailMaxY = group(new NumberSetting("Trail max Y", "Only drops at or below this height", 64, -64, 320, 1).aliases("Max Y"), "Mining trails");
 	public final NumberSetting trailScanDistance = group(new NumberSetting("Scan distance", "Only drops this close to you", 64, 16, 256, 8), "Mining trails");
 	public final NumberSetting trailLifetime = group(new NumberSetting("Lifetime (min)", "Forget a line after this long (0 = keep)", 30, 0, 120, 1), "Mining trails");
 	public final ColorSetting trailColor = group(new ColorSetting("Trail color", "Colour of mining trails", 0xFFFFFF55), "Mining trails");
@@ -211,6 +214,7 @@ public final class StashFinder extends Module {
 	private String focused;
 	private long historyVersion;
 	private long historyGeneration;
+	private CompletableFuture<StashHistory.Loaded> pendingLoad;
 	private int ticks;
 	private boolean dirty;
 	/** Chunks waiting for a NewChunks verdict before Old chunks only lets them be counted, and when they started waiting. */
@@ -254,6 +258,10 @@ public final class StashFinder extends Module {
 		listen(Events.BlockUpdate.class, e -> hub.blockChanged(e.pos()));
 		listen(Events.BlockBroken.class, e -> hub.blockBroken(e.pos()));
 		listen(Events.GameLeft.class, e -> {
+			save();
+			hub.clear();
+			pending.clear();
+			reportedZones.clear();
 			if (disableOnDisconnect.get()) setEnabled(false);
 		});
 		listen(Events.EntityDeath.class, e -> {
@@ -289,6 +297,7 @@ public final class StashFinder extends Module {
 
 	@Override
 	protected void init(EventBus bus) {
+		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> save());
 		ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
 			if (!isEnabled()) return;
 			Minecraft.getInstance().execute(() -> scanChunk(chunk));
@@ -310,6 +319,7 @@ public final class StashFinder extends Module {
 		checkedServer = null;
 		historyVersion++;
 		historyGeneration++;
+		pendingLoad = null;
 		hub.clear();
 		hubDimension = null;
 		pending.clear();
@@ -618,10 +628,12 @@ public final class StashFinder extends Module {
 		dirty = true;
 		historyVersion++;
 		historyGeneration++;
+		pendingLoad = null;
 		save();
 	}
 
 	private String serverKey(Minecraft mc) {
+		if (mc.getSingleplayerServer() != null) return WorldStorage.singleplayer(mc.getSingleplayerServer());
 		String server = "singleplayer";
 		if (mc.getConnection() != null) {
 			ServerData data = mc.getConnection().getServerData();
@@ -663,31 +675,18 @@ public final class StashFinder extends Module {
 
 	private void load(String server, long generation) {
 		Path path = file(server);
+		CompletableFuture<StashHistory.Loaded> loading = new CompletableFuture<>();
+		pendingLoad = loading;
 		Async.io(() -> {
 			StashHistory.Loaded loaded = StashHistory.read(path);
-			if (loaded.isEmpty()) return;
+			// Publish on the serial I/O queue before any queued save, even if the client has already left.
+			loading.complete(loaded);
 			Minecraft.getInstance().execute(() -> {
 				if (!server.equals(checkedServer) || generation != historyGeneration) return;
-				boolean changed = false;
-				for (StashHistory.Stash stash : loaded.stashes().values()) {
-					StashHistory.Stash existing = stashes.get(stash.key());
-					StashHistory.Stash merged = existing == null ? stash : StashHistory.merge(stash, existing);
-					if (merged.equals(existing)) continue;
-					stashes.put(stash.key(), merged);
-					changed = true;
-				}
-				for (StashHistory.Find find : loaded.finds().values()) {
-					StashHistory.Find existing = finds.get(find.key());
-					StashHistory.Find merged = existing == null ? find : StashHistory.merge(find, existing);
-					if (merged.equals(existing)) continue;
-					finds.put(find.key(), merged);
-					changed = true;
-				}
-				// A save may have run before this merge and written only the new rows: save again.
-				if (changed) {
-					dirty = true;
-					historyVersion++;
-				}
+				pendingLoad = null;
+				if (loaded.isEmpty()) return;
+				loaded.mergeInto(stashes, finds);
+				historyVersion++;
 			});
 		});
 	}
@@ -700,8 +699,14 @@ public final class StashFinder extends Module {
 		Map<String, StashHistory.Stash> stashSnapshot = new LinkedHashMap<>(stashes);
 		Map<String, StashHistory.Find> findSnapshot = new LinkedHashMap<>(finds);
 		Path path = file(server);
+		CompletableFuture<StashHistory.Loaded> loading = pendingLoad;
 		Async.io(() -> {
 			try {
+				if (loading != null) {
+					StashHistory.Loaded loaded = loading.getNow(null);
+					if (loaded == null) throw new IOException("History load did not finish");
+					loaded.mergeInto(stashSnapshot, findSnapshot);
+				}
 				JsonFiles.writeAtomic(path, StashHistory.toJson(stashSnapshot, findSnapshot));
 			} catch (IOException e) {
 				CoffeeClient.LOG.warn("Could not save stash history to {}: {}", path, e.getMessage());
@@ -824,11 +829,14 @@ public final class StashFinder extends Module {
 			findDetail(find), find.firstSeen(), find.lastSeen(), find.state());
 	}
 
-	private HistoryRow focusedRow() {
+	private record Focus(String dimension, int x, int y, int z) {}
+
+	private Focus focusedRow() {
+		if (focused == null) return null;
 		StashHistory.Stash stash = stashes.get(focused);
-		if (stash != null) return stashRow(stash);
+		if (stash != null) return new Focus(stash.dimension(), stash.centerX(), stash.y(), stash.centerZ());
 		StashHistory.Find find = finds.get(focused);
-		return find == null ? null : findRow(find);
+		return find == null ? null : new Focus(find.dimension(), find.x(), find.y(), find.z());
 	}
 
 	private static String stashDetail(StashHistory.Stash stash) {
@@ -863,16 +871,34 @@ public final class StashFinder extends Module {
 			&& Math.hypot(stash.centerX(), stash.centerZ()) >= minDistance.get();
 	}
 
+	private long countedVersion = -1;
+	private String countedDimension;
+	private int countedMinimum;
+	private double countedDistance;
+	private long activeCount;
+
+	private long activeCount(String dimension) {
+		if (countedVersion != historyVersion || !dimension.equals(countedDimension)
+			|| countedMinimum != minCount.intValue() || countedDistance != minDistance.get()) {
+			activeCount = stashes.values().stream().filter(stash -> stash.dimension().equals(dimension) && active(stash)).count();
+			countedDimension = dimension;
+			countedMinimum = minCount.intValue();
+			countedDistance = minDistance.get();
+			countedVersion = historyVersion;
+		}
+		return activeCount;
+	}
+
 	private List<String[]> hudLines() {
 		Minecraft mc = mc();
 		String dimension = mc.level == null ? "" : mc.level.dimension().identifier().toString();
-		long count = stashes.values().stream().filter(stash -> stash.dimension().equals(dimension) && active(stash)).count();
+		long count = activeCount(dimension);
 		long s = (System.currentTimeMillis() - enabledAt) / 1000;
 		String runtime = s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
 		List<String[]> lines = new ArrayList<>(3);
 		lines.add(ModuleHudElement.row("Stashes", count));
 		lines.add(ModuleHudElement.row("Runtime", runtime));
-		HistoryRow focus = focusedRow();
+		Focus focus = focusedRow();
 		if (focus != null && mc.player != null && dimension.equals(focus.dimension())) {
 			double d = Math.hypot(focus.x() + 0.5 - mc.player.getX(), focus.z() + 0.5 - mc.player.getZ());
 			lines.add(ModuleHudElement.row("Distance", d >= 1000 ? String.format(Locale.ROOT, "%.1fk", d / 1000) : String.valueOf((int) d)));
@@ -917,7 +943,7 @@ public final class StashFinder extends Module {
 			}
 		}
 		// The focused history row has its own white tracer, independent of the stash tracer settings.
-		HistoryRow focus = focusedRow();
+		Focus focus = focusedRow();
 		if (focus != null && tracerStyle.get() == Tracers.Style.Smooth && dimension.equals(focus.dimension())) {
 			if (tracers == null) tracers = EspRender.tracerBuffer();
 			EspRender.tracer(tracers, focus.x() + 0.5, focus.y() + 0.5, focus.z() + 0.5, 0xCCFFFFFF, 1f, cameraPos);
@@ -1001,7 +1027,7 @@ public final class StashFinder extends Module {
 		}
 		// Drawn last so the focused row's white line is never hidden by a stash tracer on top of it.
 		if (tracerStyle.get() == Tracers.Style.Classic) {
-			HistoryRow focus = focusedRow();
+			Focus focus = focusedRow();
 			if (focus != null && dimension.equals(focus.dimension())) {
 				Tracers.pixel(ui, projector, focus.x() + 0.5, focus.y() + 0.5, focus.z() + 0.5, 0xCCFFFFFF, 1);
 			}

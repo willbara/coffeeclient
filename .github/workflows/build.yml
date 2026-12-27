@@ -28,8 +28,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # "build" compiles the mod and the gametest sources and runs the unit tests.
-      - run: ./gradlew build
+      # Compile the in-game checks here too. Running them needs a display.
+      - run: ./gradlew build compileGametestJava
 
       - uses: actions/upload-artifact@v4
         with:

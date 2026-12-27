@@ -105,4 +105,17 @@ class StashHistoryTest {
 		assertEquals("dimension,x,y,z,total,minecraft:barrel,minecraft:chest,minecraft:hopper,age,state,first_seen,last_seen", lines[0]);
 		assertEquals("minecraft:overworld,24,64,-8,7,2,5,0,old-version,visited,,", lines[1]);
 	}
+	@Test
+	void saveBeforeLoadCallbackKeepsOldRowsAndNewObservations() {
+		var old = new StashHistory.Stash("world", 1, 2, 64, 8, Map.of(), 100, 200, StashHistory.State.VISITED);
+		var other = new StashHistory.Stash("world", -5, 1, 64, 4, Map.of(), 100, 200, StashHistory.State.NEW);
+		var now = new StashHistory.Stash("world", 1, 2, 64, 15, Map.of(), 300, 400, StashHistory.State.NEW);
+		var loaded = new StashHistory.Loaded(Map.of(old.key(), old, other.key(), other), Map.of());
+		var current = new LinkedHashMap<String, StashHistory.Stash>();
+		current.put(now.key(), now);
+		loaded.mergeInto(current, new LinkedHashMap<>());
+		assertEquals(other, current.get(other.key()));
+		assertEquals(15, current.get(now.key()).total());
+		assertEquals(StashHistory.State.VISITED, current.get(now.key()).state());
+	}
 }

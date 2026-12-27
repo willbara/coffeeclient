@@ -22,6 +22,7 @@ import dev.coffeeclient.module.modules.movement.elytrafly.modes.Packet;
 import dev.coffeeclient.module.modules.movement.elytrafly.modes.Pitch40;
 import dev.coffeeclient.module.modules.movement.elytrafly.modes.Vanilla;
 import dev.coffeeclient.module.modules.combat.AutoLog;
+import dev.coffeeclient.module.modules.misc.AutoReconnect;
 import dev.coffeeclient.module.modules.player.ChestSwap;
 import dev.coffeeclient.module.modules.render.Freecam;
 import dev.coffeeclient.util.Coords;
@@ -361,8 +362,8 @@ public final class ElytraFly extends Module {
 
 	public final BooleanSetting hud = group(new BooleanSetting("Elytra HUD", "A panel with your flight numbers", false), "HUD");
 	public final BooleanSetting hudAlways = group(new BooleanSetting("Always show", "Show the panel when not gliding too", false), "HUD");
-	public final BooleanSetting hudYaw = group(new BooleanSetting("Yaw", "Show yaw", true), "HUD");
-	public final BooleanSetting hudPitch = group(new BooleanSetting("Pitch", "Show pitch", true), "HUD");
+	public final BooleanSetting hudYaw = group(new BooleanSetting("HUD yaw", "Show yaw", true), "HUD");
+	public final BooleanSetting hudPitch = group(new BooleanSetting("HUD pitch", "Show pitch", true), "HUD");
 	public final BooleanSetting hudAltitude = group(new BooleanSetting("Altitude", "Show your Y", true), "HUD");
 	public final BooleanSetting hudSpeed = group(new BooleanSetting("Speed", "Show speed in blocks per second", true), "HUD");
 	public final BooleanSetting hudHeading = group(new BooleanSetting("Heading", "Show the compass direction", true), "HUD");
@@ -535,6 +536,7 @@ public final class ElytraFly extends Module {
 	public void onTick() {
 		if (mc().player == null) return;
 		currentMode.onTick();
+		if (!isEnabled() || mc().player == null) return;
 		tricks.tick(mc().player);
 		tickRetakeoff(mc().player);
 		tickFireworkTakeoff(mc().player);
@@ -784,6 +786,7 @@ public final class ElytraFly extends Module {
 	public void outOfElytras() {
 		if (!disconnectOnEmpty.get()) return;
 		setEnabled(false);
+		AutoReconnect.pauseUntilJoin();
 		AutoLog.disconnect(Component.literal("[ElytraFly] No elytras left to replace with."));
 	}
 

@@ -45,8 +45,6 @@ public final class Async {
 			try {
 				return task.get();
 			} catch (RuntimeException e) {
-				// World reads race the client thread; a failed pass just yields nothing this time. Logged
-				// once, so a pass that always fails shows up instead of passing for "nothing found".
 				ErrorGuard.report("calc-task", e);
 				return null;
 			}

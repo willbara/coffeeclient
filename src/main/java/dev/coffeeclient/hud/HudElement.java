@@ -154,13 +154,8 @@ public abstract class HudElement {
 		}
 	}
 
-	/** Place the element near (x, y): picks the anchor from the screen third and snaps the offset to the grid. */
-	public void moveTo(int x, int y, int screenW, int screenH) {
-		moveToScaled(x, y, screenW, screenH, 1f);
-	}
-
-	public void moveToScaled(int x, int y, int screenW, int screenH, float scale) {
-		moveToScaled(x, y, screenW, screenH, scale, true, true);
+	/** Called once before measuring and drawing a new HUD or editor frame. */
+	public void beginFrame() {
 	}
 
 	public void moveToScaled(int x, int y, int screenW, int screenH, float scale, boolean snapX, boolean snapY) {
@@ -228,6 +223,7 @@ public abstract class HudElement {
 
 	public void resetPosition() {
 		placed = false;
+		auto = null;
 	}
 
 	/** {anchorX, anchorY, offsetX, offsetY}, or null if at the default position. */

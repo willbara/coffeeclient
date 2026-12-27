@@ -142,6 +142,7 @@ public final class CoffeeClient implements ClientModInitializer {
 		}));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
 			// Queued background saves first, so an older snapshot cannot land after the newest save below.
+			profiles.flushPending();
 			Async.flush(5000);
 			ErrorGuard.run("shutdown:config", config::saveNow);
 			ErrorGuard.run("shutdown:friends", friends::saveNow);

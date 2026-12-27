@@ -39,7 +39,6 @@ import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -213,7 +212,7 @@ public final class CrystalAura extends Module {
 	public final EnumSetting<Mode> mode = group(new EnumSetting<>("Mode", "Smart: rates spots by damage, ping-aware. Simple: nearest spot that deals Min damage, breaks everything", Mode.SMART), "General");
 	public final NumberSetting targetRange = group(new NumberSetting("Target range", "How far targets can be", 10, 1, 16, 0.5), "General");
 	public final BooleanSetting predictMovement = group(new BooleanSetting("Predict movement", "Rate damage where targets will be when your packets reach the server", true), "General");
-	public final BooleanSetting asyncCalc = group(new BooleanSetting("Async calc", "Rate spots on a background thread and place the result next tick; less lag in busy fights, one tick slower", false), "General");
+	public final BooleanSetting asyncCalc = group(new BooleanSetting("Async calc", "Sample blast exposure in the background and recheck the best spot on the client thread", false), "General");
 	public final EntityTypeListSetting entities = group(new EntityTypeListSetting("Entities", "Entities to target", List.of("minecraft:player")), "General");
 	public final BooleanSetting ignoreNakeds = group(new BooleanSetting("Ignore nakeds", "Skip players with no armour or items", false), "General");
 	public final BooleanSetting rotate = group(new BooleanSetting("Rotate", "Turn (server side) towards crystals and spots", false), "General");
@@ -384,10 +383,8 @@ public final class CrystalAura extends Module {
 	private String status;
 	/** Crystal reserve reached: only kills are placed. */
 	private boolean reserveOnly;
-	/** Async calc: the spot rating running on the calc thread. */
-	private CompletableFuture<Spot> pending;
-	/** Async calc: the pass {@link #pending} runs, and the last one that finished (its tallies give the status). */
-	private Pass asyncRunning, asyncDone;
+	/** Event handlers discard the future on world, mode or module changes. */
+	private CompletableFuture<List<BlastSamples.Sample>> pending;
 	/** Simple: spots the last placement pass could rate at all (free, in range); none means "no spot". */
 	private int rated;
 	private long lastDropRisk;
@@ -428,6 +425,8 @@ public final class CrystalAura extends Module {
 			s.visibleWhen(facePlace::get);
 		for (Setting<?> s : List.of(renderTime, color, shape)) s.visibleWhen(() -> render.get() || renderBreak.get());
 		showDamage.visibleWhen(render::get);
+		asyncCalc.onChange(v -> discardSamples());
+		mode.onChange(v -> discardSamples());
 
 		listen(Events.PacketSend.class, e -> {
 			if (!e.isCancelled() && e.packet instanceof ServerboundSetCarriedItemPacket) switchTimer = switchDelay.intValue();
@@ -505,8 +504,7 @@ public final class CrystalAura extends Module {
 		releaseAt = 0;
 		predictedAt = 0;
 		predictedTarget = null;
-		pending = null;
-		asyncRunning = asyncDone = null;
+		discardSamples();
 		pops.clear();
 		misses.clear();
 		stuckUntil.clear();
@@ -691,18 +689,17 @@ public final class CrystalAura extends Module {
 
 		ownRing = avoidOwnSurround.get() ? ring(mc().player.getBoundingBox()) : LongSets.EMPTY_SET;
 		reserveOnly = crystalReserve.intValue() > 0 && mc().player.getInventory().countItem(Items.END_CRYSTAL) <= crystalReserve.intValue();
-		Pass pass = asyncCalc.get() ? null : pass(false);
-		Spot spot = pass == null ? asyncSpot(health) : bestSpot(health, pass);
+		Pass pass = new Pass(supportAllowed());
+		Spot spot = asyncCalc.get() ? asyncSpot(health, pass) : bestSpot(health, pass);
 		if (spot != null) {
 			// A second place in one tick only refills a base whose crystal was just hit, never a worse spot.
 			if (placedThisTick == 0 || brokenThisTick.contains(spot.base().asLong())) placeSpot(spot);
 			return;
 		}
-		Pass tally = pass != null ? pass : asyncDone;
-		if (tally == null || tally.rated == 0) status = "no spot";
-		else if (tally.rejectedSelf) status = "self damage";
-		else if (tally.rejectedFriend) status = "friend";
-		else if (tally.rejectedReserve) status = "reserve";
+		if (pass.rated == 0) status = "no spot";
+		else if (pass.rejectedSelf) status = "self damage";
+		else if (pass.rejectedFriend) status = "friend";
+		else if (pass.rejectedReserve) status = "reserve";
 		else status = "low damage";
 	}
 
@@ -1026,75 +1023,87 @@ public final class CrystalAura extends Module {
 		return Math.abs(Math.sqrt(mc().player.getEyePosition().distanceToSqr(crystal)) - preferredDistance.get()) <= PREFERRED_BAND;
 	}
 
-	/** A crystal on {@code pos} (or on support obsidian there, when allowed), or null when it cannot go there or rates too low. */
-	private Spot rateSpot(BlockPos pos, float health, boolean allowSupport, Pass pass) {
+	/** Whether the base needs support, or null if unavailable. All world and tracker reads stay here. */
+	private Boolean candidate(BlockPos pos, boolean allowSupport) {
 		BlockState state = mc().level.getBlockState(pos);
 		boolean hasBase = isBase(state);
 		if (!hasBase && (!allowSupport || !state.canBeReplaced())) return null;
 		// A support block needs ground to stand on; without it nearly every air block would be rated.
 		if (!hasBase && !mc().level.getBlockState(pos.below()).isFaceSturdy(mc().level, pos.below(), Direction.UP)) return null;
 		if (!roomAbove(pos) || CrystalTracker.placingOverlaps(pos) || blocked(pos)) return null;
-		if (pass.ring.contains(pos.above().asLong()) || System.currentTimeMillis() < pass.stuck.getOrDefault(pos.asLong(), 0L)) return null;
+		if (ownRing.contains(pos.above().asLong()) || System.currentTimeMillis() < stuckUntil.getOrDefault(pos.asLong(), 0L)) return null;
 		Vec3 crystal = CrystalTracker.center(pos);
 		if (outOfRange(crystal, pos.above(), true)) return null;
 		if (!hasBase && overlapsTarget(pos)) return null;
-		BlockGetter view = hasBase ? mc().level : Damage.View.obsidian(mc().level, pos);
+		return !hasBase;
+	}
+
+	private Spot rateSpot(BlockPos pos, float health, boolean allowSupport, Pass pass) {
+		Boolean needsSupport = candidate(pos, allowSupport);
+		if (needsSupport == null) return null;
+		if (pass.sample != null && pass.sample.support() != needsSupport) return null;
+		Vec3 crystal = CrystalTracker.center(pos);
+		BlockGetter view = needsSupport ? Damage.View.obsidian(mc().level, pos) : mc().level;
 		pass.rated++;
 		Choice choice = evaluate(crystal, health, 0, view, pass);
 		if (choice == null) return null;
-		if (pass.reserveOnly && choice.damage < choice.target.health) {
+		if (reserveOnly && choice.damage < choice.target.health) {
 			pass.rejectedReserve = true;
 			return null;
 		}
-		return new Spot(pos.immutable(), choice, !hasBase);
+		return new Spot(pos.immutable(), choice, needsSupport);
 	}
 
-	/**
-	 * One placement pass: its inputs, and what it turned down (for the status). The calc thread's pass
-	 * gets copies, so it never walks a collection the client thread is changing.
-	 */
 	private static final class Pass {
-		final LongSet ring;
-		final Long2LongMap stuck;
-		final List<? extends Player> players;
-		final boolean allowSupport, reserveOnly;
+		final boolean allowSupport;
+		BlastSamples.Sample sample;
 		int rated;
 		boolean rejectedSelf, rejectedFriend, rejectedReserve;
 
-		Pass(LongSet ring, Long2LongMap stuck, List<? extends Player> players, boolean allowSupport, boolean reserveOnly) {
-			this.ring = ring;
-			this.stuck = stuck;
-			this.players = players;
+		Pass(boolean allowSupport) {
 			this.allowSupport = allowSupport;
-			this.reserveOnly = reserveOnly;
 		}
 	}
 
-	/** This tick's pass inputs; {@code copied} for the calc thread. Client thread. */
-	private Pass pass(boolean copied) {
-		return new Pass(ownRing, copied ? new Long2LongOpenHashMap(stuckUntil) : stuckUntil,
-			copied ? List.copyOf(mc().level.players()) : mc().level.players(), supportAllowed(), reserveOnly);
+	private void discardSamples() {
+		if (pending != null) pending.cancel(false);
+		pending = null;
 	}
 
-	/** Async calc: the spot the calc thread found last time, checked again now, and the next rating started. */
-	private Spot asyncSpot(float health) {
-		Spot spot = null;
-		if (pending != null && pending.isDone()) {
-			Spot found = pending.getNow(null);
+	/** The worker sees only collision shapes, immutable coordinates and entity IDs. */
+	private Spot asyncSpot(float health, Pass pass) {
+		if (pending != null && !pending.isDone()) return null;
+		Spot best = null;
+		if (pending != null) {
+			List<BlastSamples.Sample> samples = pending.getNow(null);
 			pending = null;
-			// Completing the future publishes the calc thread's tallies; the status reads them from here.
-			asyncDone = asyncRunning;
-			if (found != null) {
-				Pass check = pass(false);
-				spot = rateSpot(found.base(), health, found.needsSupport() && check.allowSupport, check);
+			if (samples != null) {
+				for (BlastSamples.Sample sample : samples) {
+					pass.sample = sample;
+					Spot spot = rateSpot(sample.base(), health, pass.allowSupport && (best == null || best.needsSupport()), pass);
+					if (spot != null && spotBeats(spot, best)) best = spot;
+				}
+				pass.sample = null;
 			}
 		}
-		if (pending == null) {
-			Pass job = pass(true);
-			asyncRunning = job;
-			pending = Async.calc(() -> bestSpot(health, job));
+
+		int r = (int) Math.ceil(Math.max(placeRange.get(), placeWallsRange.get()));
+		BlockPos center = BlockPos.containing(mc().player.getEyePosition());
+		List<BlastSamples.Base> bases = new ArrayList<>();
+		for (BlockPos pos : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
+			Boolean needsSupport = candidate(pos, pass.allowSupport);
+			if (needsSupport != null) bases.add(new BlastSamples.Base(pos.immutable(), needsSupport));
 		}
-		return spot;
+		if (!bases.isEmpty()) {
+			List<BlastSamples.Body> bodies = new ArrayList<>();
+			bodies.add(new BlastSamples.Body(mc().player.getId(), mc().player.getBoundingBox()));
+			for (Target target : targets) bodies.add(new BlastSamples.Body(target.entity.getId(), target.box));
+			BlastSamples job = BlastSamples.capture(mc().level, bases, bodies);
+			if (job == null) return bestSpot(health, pass);
+			pending = Async.calc(job::compute);
+		}
+		// Never act on a previous frame's damage estimate without a fresh, synchronous safety check.
+		return best == null ? null : rateSpot(best.base(), health, best.needsSupport() && pass.allowSupport, pass);
 	}
 
 	private boolean supportAllowed() {
@@ -1410,9 +1419,10 @@ public final class CrystalAura extends Module {
 		return evaluate(crystal, health, arrival, view, null);
 	}
 
-	/** @param pass the placement pass to tally rejections in (and whose players to protect), or null */
+	/** @param pass the placement pass to tally rejections in, or null */
 	private Choice evaluate(Vec3 crystal, float health, long arrival, BlockGetter view, Pass pass) {
-		boolean cached = view == mc().level && mc().isSameThread();
+		BlastSamples.Sample sample = pass == null ? null : pass.sample;
+		boolean cached = sample == null && view == mc().level && mc().isSameThread();
 		long key = BlockPos.containing(crystal).asLong();
 
 		boolean reachable = false;
@@ -1425,8 +1435,10 @@ public final class CrystalAura extends Module {
 		}
 		if (!reachable) return null;
 
-		float self = selfDamage(crystal, view);
-		if (antiSuicide.get() && self >= Damage.health(mc().player)) {
+		LocalPlayer player = mc().player;
+		float self = sample == null ? selfDamage(crystal, view)
+			: Damage.mitigate(player, Damage.crystalRaw(player, player.position(), crystal, sample.exposure(player.getId())));
+		if (antiSuicide.get() && self >= Damage.health(player)) {
 			if (pass != null) pass.rejectedSelf = true;
 			return null;
 		}
@@ -1435,7 +1447,7 @@ public final class CrystalAura extends Module {
 			if (pass != null) pass.rejectedSelf = true;
 			return null;
 		}
-		if (hurtsFriend(crystal, view, pass == null ? mc().level.players() : pass.players)) {
+		if (hurtsFriend(crystal, view)) {
 			if (pass != null) pass.rejectedFriend = true;
 			return null;
 		}
@@ -1450,7 +1462,11 @@ public final class CrystalAura extends Module {
 
 			float raw;
 			Int2FloatOpenHashMap raws = cached ? rawCache.computeIfAbsent(key, k -> new Int2FloatOpenHashMap()) : null;
-			if (raws != null && raws.containsKey(target.entity.getId())) {
+			if (sample != null) {
+				float exposure = sample.exposure(target.entity.getId());
+				if (Float.isNaN(exposure)) continue;
+				raw = Damage.crystalRaw(target.entity, target.feet, crystal, exposure);
+			} else if (raws != null && raws.containsKey(target.entity.getId())) {
 				raw = raws.get(target.entity.getId());
 			} else {
 				raw = Damage.crystalRaw(target.entity, target.feet, target.box, crystal, view);
@@ -1490,14 +1506,10 @@ public final class CrystalAura extends Module {
 	}
 
 	private boolean hurtsFriend(Vec3 crystal, BlockGetter view) {
-		return hurtsFriend(crystal, view, mc().level.players());
-	}
-
-	private boolean hurtsFriend(Vec3 crystal, BlockGetter view, List<? extends Player> players) {
 		FriendProtect protect = friendProtection.get();
 		if (protect == FriendProtect.OFF) return false;
 		double range = Damage.CRYSTAL_RANGE * Damage.CRYSTAL_RANGE;
-		for (Player player : players) {
+		for (Player player : mc().level.players()) {
 			if (player == mc().player || !Targets.isProtectedFriend(player) || player.distanceToSqr(crystal) > range) continue;
 			float damage = Damage.mitigate(player, Damage.crystalRaw(player, player.position(), player.getBoundingBox(), crystal, view));
 			if (damage >= Damage.health(player) || protect == FriendProtect.STRICT && damage > maxDamage.get()) return true;

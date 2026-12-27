@@ -156,6 +156,7 @@ public final class ModuleCode {
 			return new Result(false, e.getMessage());
 		}
 		if (!decoded.module().equalsIgnoreCase(module.name())) return new Result(false, "That code is for " + decoded.module());
+		ConfigManager.migrateModuleSettings(module.name(), decoded.settings());
 		List<Setting<?>> settings = shareable(module);
 		JsonObject before = snapshot(settings);
 		int applied = 0;

@@ -63,7 +63,7 @@ public class NumberSetting extends Setting<Double> {
 
 	@Override
 	protected Double sanitize(Double v) {
-		if (v == null || v.isNaN()) return defaultValue();
+		if (v == null || v.isNaN() || v.equals(defaultValue())) return defaultValue();
 		double clamped = Math.max(min, Math.min(max, v));
 		if (step > 0) clamped = min + Math.round((clamped - min) / step) * step;
 		return Math.max(min, Math.min(max, clamped));

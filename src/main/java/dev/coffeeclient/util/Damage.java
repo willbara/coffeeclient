@@ -32,6 +32,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import java.util.function.Function;
 
 /**
  * Client-side estimate of explosion and melee damage. Explosions follow {@code ServerExplosion} and
@@ -74,7 +76,18 @@ public final class Damage {
 		double radius = power * 2.0;
 		double distance = Math.sqrt(feet.distanceToSqr(center)) / radius;
 		if (distance > 1) return 0;
-		double impact = (1 - distance) * exposure(center, box, view);
+		return blast(target, feet, center, radius, distance, exposure(center, box, view));
+	}
+
+	/** Apply live armour-independent modifiers to a previously sampled line of sight. */
+	public static float crystalRaw(LivingEntity target, Vec3 feet, Vec3 center, float exposure) {
+		if (isInvulnerable(target)) return 0;
+		double distance = feet.distanceTo(center) / CRYSTAL_RANGE;
+		return distance > 1 ? 0 : blast(target, feet, center, CRYSTAL_RANGE, distance, exposure);
+	}
+
+	private static float blast(LivingEntity target, Vec3 feet, Vec3 center, double radius, double distance, float exposure) {
+		double impact = (1 - distance) * exposure;
 		float damage = (float) ((impact * impact + impact) / 2 * 7 * radius + 1);
 		return shield(target, feet, center, scale(target, damage));
 	}
@@ -217,6 +230,10 @@ public final class Damage {
 
 	/** Share of rays from points in {@code box} that reach {@code source} unblocked (see {@code ServerExplosion#getSeenPercent}). */
 	public static float exposure(Vec3 source, AABB box, BlockGetter view) {
+		return sampleExposure(source, box, pos -> view.getBlockState(pos).getCollisionShape(view, pos));
+	}
+
+	public static float sampleExposure(Vec3 source, AABB box, Function<BlockPos, VoxelShape> shapes) {
 		double xs = 1 / ((box.maxX - box.minX) * 2 + 1);
 		double ys = 1 / ((box.maxY - box.minY) * 2 + 1);
 		double zs = 1 / ((box.maxZ - box.minZ) * 2 + 1);
@@ -228,7 +245,7 @@ public final class Damage {
 			for (double yy = 0; yy <= 1; yy += ys) {
 				for (double zz = 0; zz <= 1; zz += zs) {
 					Vec3 from = new Vec3(Mth.lerp(xx, box.minX, box.maxX) + xOffset, Mth.lerp(yy, box.minY, box.maxY), Mth.lerp(zz, box.minZ, box.maxZ) + zOffset);
-					if (!blocked(from, source, view)) hits++;
+					if (!blocked(from, source, shapes)) hits++;
 					count++;
 				}
 			}
@@ -237,12 +254,9 @@ public final class Damage {
 	}
 
 	/** True when a block's collision shape lies between the points. */
-	private static boolean blocked(Vec3 from, Vec3 to, BlockGetter view) {
-		Boolean hit = BlockGetter.traverseBlocks(from, to, view, (v, pos) -> {
-			BlockState state = v.getBlockState(pos);
-			return state.getCollisionShape(v, pos).clip(from, to, pos) != null ? Boolean.TRUE : null;
-		}, v -> Boolean.FALSE);
-		return hit;
+	private static boolean blocked(Vec3 from, Vec3 to, Function<BlockPos, VoxelShape> shapes) {
+		return BlockGetter.traverseBlocks(from, to, shapes, (v, pos) ->
+			v.apply(pos).clip(from, to, pos) != null ? Boolean.TRUE : null, v -> Boolean.FALSE);
 	}
 
 	/** The world with one block swapped, for rating a crystal on a base that is not placed yet. */
